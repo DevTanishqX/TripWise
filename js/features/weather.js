@@ -4,28 +4,41 @@ import { state, setLoading, setError, notify } from '../state.js';
 import { escapeHtml, formatDayName, formatLocalTime, formatSunTime, getWeatherInfo } from '../utils.js';
 import { renderLoadingState, renderEmptyState, renderErrorState, showToast } from '../ui/states.js';
 
+let weatherRequest;
+
 export async function loadWeatherForDestination(dest) {
-  if (!dest) return;
+  weatherRequest?.abort();
+  state.weather = null;
+  setError('weather', null);
+  if (!dest) {
+    setLoading('weather', false);
+    renderWeatherSection();
+    return;
+  }
+
+  weatherRequest = new AbortController();
+  const { signal } = weatherRequest;
   const weatherContainer = document.getElementById('weatherContainer');
   const forecastContainer = document.getElementById('forecastContainer');
 
   setLoading('weather', true);
-  setError('weather', null);
   renderLoadingState(weatherContainer, 'Loading weather information...', true);
   renderLoadingState(forecastContainer, 'Loading 7-day forecast...', true);
 
   try {
-    const data = await fetchWeather(dest.latitude, dest.longitude, dest.timezone || 'auto');
+    const data = await fetchWeather(dest.latitude, dest.longitude, dest.timezone || 'auto', { signal });
+    if (signal.aborted) return;
     state.weather = data;
     notify('weather');
   } catch (err) {
+    if (signal.aborted) return;
     state.weather = null;
     setError('weather', err.message);
     renderErrorState(weatherContainer, 'Weather information could not be loaded.', 'weather');
     renderErrorState(forecastContainer, 'Forecast could not be loaded.', 'weather');
     showToast('Failed to load weather data.', 'error');
   } finally {
-    setLoading('weather', false);
+    if (!signal.aborted) setLoading('weather', false);
   }
 }
 

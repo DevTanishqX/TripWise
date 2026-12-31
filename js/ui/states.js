@@ -1,4 +1,5 @@
 // Reusable Loading, Error, Empty, and Toast UI Helpers
+import { state } from '../state.js';
 import { escapeHtml } from '../utils.js';
 
 export function showToast(message, type = 'info', duration = 3200) {
@@ -66,4 +67,22 @@ export function setGlobalLoading(isLoading) {
   const pill = document.getElementById('globalLoadingIndicator');
   if (!pill) return;
   pill.classList.toggle('hidden', !isLoading);
+}
+
+let returnFocus;
+
+export function showModal(id, focusId) {
+  returnFocus = document.activeElement;
+  state.openModal = id;
+  const modal = document.getElementById(id);
+  modal.classList.remove('hidden');
+  modal.querySelector('.modal-dialog').scrollTop = 0;
+  document.getElementById(focusId).focus();
+}
+
+export function closeModal() {
+  if (!state.openModal) return;
+  document.getElementById(state.openModal).classList.add('hidden');
+  state.openModal = null;
+  returnFocus?.focus({ preventScroll: true });
 }

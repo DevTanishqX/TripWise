@@ -44,7 +44,9 @@ export async function runComparison(nameA, nameB) {
       const localCurr = guessCurrencyByCountry(city.countryCode);
 
       let rateLabel = `1 ${baseCurr} = 1.00 ${localCurr}`;
-      if (localCurr !== baseCurr) {
+      if (!localCurr) {
+        rateLabel = 'Local currency unavailable';
+      } else if (localCurr !== baseCurr) {
         try {
           const conv = await convertCurrency(1, baseCurr, localCurr);
           rateLabel = `1 ${baseCurr} = ${conv.rate.toFixed(4)} ${localCurr}`;
@@ -54,6 +56,7 @@ export async function runComparison(nameA, nameB) {
       }
 
       const data = { city, weather, localCurr, rateLabel };
+      if (!slotEl.isConnected) return;
       state.compare[key] = data;
       renderCompareCard(slotEl, data);
     } catch (err) {
@@ -104,7 +107,7 @@ function renderCompareCard(container, { city, weather, localCurr, rateLabel }) {
     <div class="category-row"><span>Timezone</span><strong>${escapeHtml(weather.timezone)}</strong></div>
     <div class="category-row"><span>Local Time</span><strong>${escapeHtml(formatLocalTime(weather.timezone))}</strong></div>
     <div class="category-row"><span>Coordinates</span><strong>${city.latitude.toFixed(2)}, ${city.longitude.toFixed(2)}</strong></div>
-    <div class="category-row"><span>Currency</span><strong>${escapeHtml(localCurr)}</strong></div>
+    <div class="category-row"><span>Currency</span><strong>${escapeHtml(localCurr || 'Unknown')}</strong></div>
     <div class="category-row"><span>Exchange Rate</span><strong>${escapeHtml(rateLabel)}</strong></div>
   `;
 }

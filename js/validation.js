@@ -13,7 +13,7 @@ export function validateCurrencyForm({ amount, from, to }) {
     return 'Amount cannot be empty.';
   }
   const num = Number(amount);
-  if (Number.isNaN(num)) return 'Amount must be a valid number.';
+  if (!Number.isFinite(num)) return 'Amount must be a valid number.';
   if (num <= 0) return 'Amount must be greater than zero.';
   if (!from) return 'Please select a source currency.';
   if (!to) return 'Please select a destination currency.';
@@ -31,7 +31,7 @@ export function validateActivityForm(data) {
   }
   if (!data.location?.trim()) return 'Location cannot be empty.';
   const cost = Number(data.cost);
-  if (Number.isNaN(cost) || cost < 0) {
+  if (!Number.isFinite(cost) || cost < 0) {
     return 'Estimated cost cannot be negative.';
   }
   return null;
@@ -44,10 +44,12 @@ export function validateTripForm(data) {
   if (data.endDate < data.startDate) {
     return 'End date cannot be before the start date.';
   }
+  if (data.budget === '') return 'Enter a trip budget.';
   const budget = Number(data.budget);
-  if (Number.isNaN(budget) || budget < 0) {
-    return 'Budget must be a non-negative number.';
+  if (!Number.isFinite(budget) || budget <= 0) {
+    return 'Trip budget must be greater than zero.';
   }
+  if (!data.destination) return 'Choose a destination from the city results.';
   if (!data.currency) return 'Please select a budget currency.';
   return null;
 }
