@@ -3,86 +3,93 @@ import { searchCities } from '../api.js';
 import { state, setLoading, setError } from '../state.js';
 import { debounce, escapeHtml } from '../utils.js';
 import { validateSearch } from '../validation.js';
-import { renderLoadingState, renderEmptyState, renderErrorState, showToast } from '../ui/states.js';
+import { renderLoadingState, renderEmptyState, renderErrorState } from '../ui/states.js';
 
-let activeController = null;
-let lastResults = [];
+// Each search box owns its request and results. Opening the header menu
+// must not invalidate cards still displayed on the search page.
+const searches = {
+  page: { container: 'pageSearchResults', results: [] },
+  dropdown: { container: 'headerSearchResults', results: [] },
+  trip: { container: 'tripSearchResults', results: [] },
+};
 
-export function getLastSearchResults() {
-  return lastResults;
+function updateSearchLoading() {
+  setLoading('search', Object.values(searches).some((search) => search.controller));
 }
 
-export function clearSearchDropdown() {
-  const dropdown = document.getElementById('headerSearchResults');
-  if (dropdown) {
-    dropdown.classList.add('hidden');
-    dropdown.innerHTML = '';
-  }
+export const debouncedDropdownSearch = debounce((query) => runCitySearch(query, 'dropdown'));
+export const debouncedTripSearch = debounce((query) => runCitySearch(query, 'trip'));
+
+export function clearSearchDropdown(target = 'dropdown') {
+  const search = searches[target];
+  if (target === 'trip') debouncedTripSearch.cancel();
+  else debouncedDropdownSearch.cancel();
+  search.controller?.abort();
+  search.controller = null;
+  search.results = [];
+  const list = document.getElementById(search.container);
+  list.classList.add('hidden');
+  list.replaceChildren();
+  updateSearchLoading();
+}
+
+export function retrySearch(button) {
+  const target = button.dataset.target;
+  runCitySearch(searches[target].query, target);
 }
 
 export async function runCitySearch(query, target = 'dropdown') {
-  const errMsg = validateSearch(query);
+  const search = searches[target];
+  const container = document.getElementById(search.container);
   const pageError = document.getElementById('pageSearchError');
-  const container = document.getElementById(
-    target === 'page' ? 'pageSearchResults' : 'headerSearchResults'
-  );
-  if (!container) return;
-
-  if (errMsg) {
-    if (target === 'page' && pageError) {
-      pageError.textContent = errMsg;
+  search.controller?.abort();
+  search.controller = null;
+  search.results = [];
+  search.query = query;
+  const error = validateSearch(query);
+  if (error) {
+    if (target === 'page') {
+      pageError.textContent = error;
       pageError.classList.remove('hidden');
+      container.replaceChildren();
+      updateSearchLoading();
     } else {
-      clearSearchDropdown();
+      clearSearchDropdown(target);
     }
     return;
   }
 
-  if (pageError) pageError.classList.add('hidden');
-
-  if (activeController) {
-    activeController.abort();
-  }
-  activeController = new AbortController();
-
-  if (target === 'dropdown') {
-    container.classList.remove('hidden');
-  }
-  setLoading('search', true);
+  if (target === 'page') pageError.classList.add('hidden');
+  const controller = new AbortController();
+  search.controller = controller;
+  container.classList.remove('hidden');
+  updateSearchLoading();
   setError('search', null);
   renderLoadingState(container, 'Searching destinations...');
 
   try {
-    const results = await searchCities(query, { count: 8, signal: activeController.signal });
-    lastResults = results;
-
+    const results = await searchCities(query, { count: 8, signal: controller.signal });
+    if (controller.signal.aborted) return;
+    search.results = results;
     if (!results.length) {
       renderEmptyState(container, 'No destinations found', `No matches for "${query.trim()}". Try another city name.`);
-      return;
-    }
-
-    if (target === 'dropdown') {
-      renderDropdownResults(container, results);
-    } else {
+    } else if (target === 'page') {
       renderPageResults(container, results);
+    } else {
+      renderDropdownResults(container, results);
     }
   } catch (err) {
-    if (err.name === 'AbortError') return;
+    if (controller.signal.aborted) return;
     setError('search', err.message);
-    renderErrorState(container, 'No response received from the destination service.', 'search');
-    showToast('Could not search destinations. Please retry.', 'error');
+    renderErrorState(container, 'Could not reach the destination service.', 'search');
+    container.querySelector('[data-retry]').dataset.target = target;
   } finally {
-    setLoading('search', false);
+    if (controller === search.controller) {
+      search.controller = null;
+      updateSearchLoading();
+    }
   }
 }
-
-export const debouncedDropdownSearch = debounce((query) => {
-  if ((query || '').trim().length < 2) {
-    clearSearchDropdown();
-    return;
-  }
-  runCitySearch(query, 'dropdown');
-}, 350);
 
 function renderDropdownResults(container, results) {
   container.innerHTML = results
@@ -133,13 +140,18 @@ export function isFavourite(cityId) {
 export function findCityById(cityId) {
   const id = String(cityId);
   return (
-    lastResults.find((c) => c.id === id) ||
+    searches.page.results.find((c) => c.id === id) ||
+    searches.dropdown.results.find((c) => c.id === id) ||
+    searches.trip.results.find((c) => c.id === id) ||
     state.favourites.find((c) => c.id === id) ||
     null
   );
 }
 
 export function renderFavourites() {
+  if (searches.page.results.length) {
+    renderPageResults(document.getElementById('pageSearchResults'), searches.page.results);
+  }
   const container = document.getElementById('favouritesContainer');
   if (!container) return;
 

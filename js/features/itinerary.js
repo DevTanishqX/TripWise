@@ -3,7 +3,7 @@ import { state, getActiveTrip, notify } from '../state.js';
 import { savePersistedData } from '../storage.js';
 import { escapeHtml, formatCurrency, formatDate, generateId, getTodayISO, timeToMinutes } from '../utils.js';
 import { detectAllOverlaps, findOverlappingActivities, validateActivityForm } from '../validation.js';
-import { renderEmptyState, showToast } from '../ui/states.js';
+import { renderEmptyState, showToast, showModal, closeModal } from '../ui/states.js';
 import { openTripModal } from './trips.js';
 
 export function openActivityModal(activity = null) {
@@ -26,16 +26,19 @@ export function openActivityModal(activity = null) {
 
   document.getElementById('activityId').value = activity?.id || '';
   document.getElementById('activityTitle').value = activity?.title || '';
-  document.getElementById('activityDate').value = activity?.date || trip.startDate || getTodayISO();
+  document.getElementById('activityTripName').textContent = `${trip.name} · ${trip.currency}`;
+  const date = document.getElementById('activityDate');
+  date.min = trip.startDate;
+  date.max = trip.endDate;
+  date.value = activity?.date || trip.startDate || getTodayISO();
   document.getElementById('activityCategory').value = activity?.category || 'Sightseeing';
   document.getElementById('activityStartTime').value = activity?.startTime || '10:00';
   document.getElementById('activityEndTime').value = activity?.endTime || '12:00';
-  document.getElementById('activityLocation').value = activity?.location || (state.selectedDestination?.name || '');
+  document.getElementById('activityLocation').value = activity?.location || (trip.destination?.name || '');
   document.getElementById('activityCost').value = activity?.cost ?? 0;
   document.getElementById('activityNotes').value = activity?.notes || '';
 
-  modal.classList.remove('hidden');
-  document.getElementById('activityTitle').focus();
+  showModal('activityModal', 'activityTitle');
 }
 
 export function previewActivityOverlap() {
@@ -83,7 +86,10 @@ export function handleActivityFormSubmit() {
     notes: document.getElementById('activityNotes').value.trim(),
   };
 
-  const error = validateActivityForm(data);
+  let error = validateActivityForm(data);
+  if (!error && (data.date < trip.startDate || data.date > trip.endDate)) {
+    error = `Choose a date from ${formatDate(trip.startDate)} to ${formatDate(trip.endDate)}.`;
+  }
   if (error) {
     errEl.textContent = error;
     errEl.classList.remove('hidden');
@@ -108,7 +114,7 @@ export function handleActivityFormSubmit() {
   }
 
   savePersistedData(state);
-  document.getElementById('activityModal').classList.add('hidden');
+  closeModal();
   notify('itinerary');
   return true;
 }
@@ -135,6 +141,7 @@ export function renderItineraryView() {
   const trip = getActiveTrip();
   if (!trip) {
     if (label) label.textContent = 'Create a trip to start building your day-wise itinerary.';
+    filterDateEl.innerHTML = '<option value="all">All Dates</option>';
     if (statsEl) statsEl.innerHTML = '';
     if (alertEl) alertEl.innerHTML = '';
     renderEmptyState(
@@ -256,6 +263,7 @@ export function renderUpcomingItinerary() {
   if (!container) return;
 
   const trip = getActiveTrip();
+  document.getElementById('upcomingTripName').textContent = trip?.name || '';
   if (!trip || !trip.activities.length) {
     renderEmptyState(
       container,

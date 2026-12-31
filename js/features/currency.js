@@ -1,7 +1,7 @@
 // Currency Converter (Frankfurter API)
 import { convertCurrency } from '../api.js';
 import { state, setLoading, setError } from '../state.js';
-import { CURRENCIES, escapeHtml, formatCurrency } from '../utils.js';
+import { CURRENCIES, escapeHtml, formatCurrency, guessCurrencyByCountry } from '../utils.js';
 import { validateCurrencyForm } from '../validation.js';
 import { renderLoadingState, renderErrorState, showToast } from '../ui/states.js';
 
@@ -20,9 +20,45 @@ export function populateCurrencySelects() {
   const defCurr = document.getElementById('defaultBaseCurrency');
 
   if (fromEl) fromEl.value = state.currency.from || state.defaultCurrency || 'INR';
-  if (toEl) toEl.value = state.currency.to || 'EUR';
+  toEl.insertAdjacentHTML('afterbegin', '<option value="">Choose…</option>');
+  toEl.value = state.currency.to;
   if (tripCurr) tripCurr.value = state.defaultCurrency || 'INR';
   if (defCurr) defCurr.value = state.defaultCurrency || 'INR';
+}
+
+let rateRequest;
+
+export function clearConversion(message = '') {
+  rateRequest?.abort();
+  state.currency.result = null;
+  setLoading('currency', false);
+  setError('currency', null);
+  const button = document.getElementById('currencyConvertBtn');
+  button.disabled = false;
+  button.textContent = 'Convert Currency';
+  document.getElementById('currencyError').classList.add('hidden');
+  renderCurrencyResult();
+  if (message) document.querySelector('#currencyResultContainer p').textContent = message;
+}
+
+export function setDestinationCurrency(city, trip) {
+  const sameTrip = city && trip?.destination?.id === city.id;
+  const from = sameTrip ? trip.currency : state.defaultCurrency;
+  const to = city ? guessCurrencyByCountry(city.countryCode) : (from === 'EUR' ? 'USD' : 'EUR');
+  const amount = document.getElementById('currencyAmount');
+
+  // Use the saved budget only when viewing the trip it belongs to.
+  if (sameTrip && trip.budget > 0) amount.value = trip.budget;
+  else if (trip || !city) amount.value = amount.defaultValue;
+  state.currency.from = from;
+  state.currency.to = to === from ? '' : to;
+  document.getElementById('currencyFrom').value = from;
+  document.getElementById('currencyTo').value = state.currency.to;
+
+  if (!city) return clearConversion();
+  if (!to) return clearConversion('Choose the destination currency manually for this city.');
+  if (to === from) return clearConversion(`This destination already uses ${from}. Choose another currency to convert.`);
+  return runCurrencyConversion({ silent: true });
 }
 
 export async function runCurrencyConversion({ silent = false } = {}) {
@@ -39,6 +75,7 @@ export async function runCurrencyConversion({ silent = false } = {}) {
     to: toEl?.value ?? state.currency.to,
   };
 
+  clearConversion();
   const validationError = validateCurrencyForm(payload);
   if (validationError) {
     if (errEl) {
@@ -53,8 +90,9 @@ export async function runCurrencyConversion({ silent = false } = {}) {
   state.currency.from = payload.from;
   state.currency.to = payload.to;
 
+  rateRequest = new AbortController();
+  const { signal } = rateRequest;
   setLoading('currency', true);
-  setError('currency', null);
   if (btn) {
     btn.disabled = true;
     btn.textContent = 'Converting...';
@@ -62,17 +100,19 @@ export async function runCurrencyConversion({ silent = false } = {}) {
   renderLoadingState(resultWrap, 'Calculating exchange rate...');
 
   try {
-    const result = await convertCurrency(payload.amount, payload.from, payload.to);
+    const result = await convertCurrency(payload.amount, payload.from, payload.to, { signal });
+    if (signal.aborted) return;
     state.currency.result = result;
     renderCurrencyResult(result);
     if (!silent) showToast(`Converted ${payload.from} to ${payload.to}`, 'success');
   } catch (err) {
+    if (signal.aborted) return;
     setError('currency', err.message);
     renderErrorState(resultWrap, 'Currency conversion failed. Please try again.', 'currency');
     if (!silent) showToast('Currency conversion failed.', 'error');
   } finally {
-    setLoading('currency', false);
-    if (btn) {
+    if (!signal.aborted) {
+      setLoading('currency', false);
       btn.disabled = false;
       btn.textContent = 'Convert Currency';
     }
@@ -102,7 +142,8 @@ export function renderCurrencyResult(result = state.currency.result) {
 export function swapCurrencies() {
   const fromEl = document.getElementById('currencyFrom');
   const toEl = document.getElementById('currencyTo');
-  if (!fromEl || !toEl) return;
+  if (!fromEl.value || !toEl.value) return;
+  clearConversion();
   const temp = fromEl.value;
   fromEl.value = toEl.value;
   toEl.value = temp;

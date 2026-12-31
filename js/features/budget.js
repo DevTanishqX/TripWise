@@ -44,6 +44,7 @@ export function renderBudgetSummary() {
     .join('');
 
   container.innerHTML = `
+    <p class="trip-label">${escapeHtml(trip.name)} · ${escapeHtml(trip.destination?.name || 'Choose a city in Edit Trip')}</p>
     <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0.7rem;">
       <div class="stat-tile">
         <div class="stat-label">Total Budget</div>
