@@ -259,7 +259,7 @@ button {
 [data-theme="dark"] .icon-moon { display: none; }
 [data-theme="dark"] .icon-sun { display: block; }
 
-.mobile-menu-btn {
+.icon-btn.mobile-menu-btn {
   display: none;
 }
 
@@ -697,7 +697,7 @@ button {
 
 .search-results-grid, .trips-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 1rem;
   margin-top: 0.75rem;
 }
@@ -1020,10 +1020,44 @@ button {
   background: var(--primary-soft);
 }
 
+/* Shared details for city search, trip labels and data sources */
+.main-content, .search-dropdown, .modal-dialog, .toast {
+  overflow-wrap: anywhere;
+}
+.form-group, .search-page-form input, .header-search-wrap, .view-header > div {
+  min-width: 0;
+}
+.trip-search-results {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  max-height: 11rem;
+  overflow-y: auto;
+}
+.trip-label:not(:empty) {
+  margin-bottom: 0.7rem;
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+.data-credit {
+  font-size: 0.74rem;
+  line-height: 1.6;
+  color: var(--text-muted);
+}
+.data-credit a { color: inherit; }
+.data-credit a:hover { color: var(--primary); }
+.card > .data-credit { padding: 0 1.2rem 0.9rem; }
+.card-body > .data-credit { margin-top: 0.7rem; }
+.category-row { gap: 0.6rem; }
+.category-row strong { text-align: right; }
+.toast-container { pointer-events: none; }
+.modal { grid-template-columns: minmax(0, 1fr); }
+.form-group input, .form-group select { min-width: 0; }
+#activeDestinationName { overflow: hidden; text-overflow: ellipsis; }
+
 /* Responsive Breakpoints */
 @media (max-width: 1024px) {
   .dashboard-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .card-span-2 {
     grid-column: span 1;
@@ -1044,7 +1078,38 @@ button {
 }
 
 @media (max-width: 768px) {
-  .mobile-menu-btn {
+  :root {
+    --header-h: 114px;
+  }
+  .app-header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    padding: 0.5rem 0.9rem;
+    gap: 0.35rem;
+  }
+  .header-left, .header-right {
+    gap: 0.2rem;
+  }
+  .header-search-wrap {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    max-width: none;
+  }
+  .search-box input, .form-group input, .form-group select,
+  .form-group textarea, .search-page-form input {
+    font-size: 1rem;
+  }
+  .search-submit-btn { min-height: 36px; }
+  .icon-btn, .bottom-nav-item, .btn { min-height: 42px; }
+  .icon-btn { width: 42px; }
+  .loading-pill {
+    position: absolute;
+    right: 0.9rem;
+    top: calc(100% + 4px);
+    pointer-events: none;
+  }
+  .search-dropdown { max-height: min(320px, 50dvh); }
+  .icon-btn.mobile-menu-btn {
     display: grid;
   }
   .dest-badge, .brand-text {
@@ -1053,7 +1118,9 @@ button {
   .sidebar {
     position: fixed;
     left: 0;
-    top: var(--header-h);
+    top: 0;
+    height: 100dvh;
+    overflow-y: auto;
     z-index: 50;
     transform: translateX(-100%);
     transition: transform 0.22s ease;
@@ -1072,6 +1139,27 @@ button {
     flex-direction: column;
     align-items: stretch;
   }
+  .form-row > .form-group { flex: auto; }
+  #currencyForm .form-row {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+  #currencyForm .form-group { flex: 1; }
+  .modal-dialog {
+    min-width: 0;
+    max-height: calc(100dvh - 2rem);
+  }
+  .modal-header, .card-header, .card-body, .modal-body, .filter-bar {
+    padding: 0.9rem;
+  }
+  .header-right .loading-pill { z-index: 1; }
+  .view-title { font-size: 1.4rem; }
+  .filter-bar .form-group { width: 100%; }
+  .filter-stats, .day-group-header, .setting-row, .modal-footer {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .setting-row > div { flex: 1 1 120px; }
   .activity-card {
     grid-template-columns: 1fr;
     gap: 0.5rem;
@@ -1082,6 +1170,16 @@ button {
     right: 0.75rem;
     max-width: none;
   }
+}
+
+@media (max-width: 380px) {
+  .btn { padding-inline: 0.65rem; }
+  .header-left, .header-right { gap: 0.1rem; }
+  .bottom-nav-item { font-size: 0.68rem; }
+  .stat-tile { padding: 0.55rem; }
+  .stat-value { font-size: 0.9rem; }
+  .weather-hero { padding: 0.85rem; }
+  .search-page-form { flex-direction: column; }
 }
 
 @media print {
