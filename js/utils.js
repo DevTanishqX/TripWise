@@ -1,17 +1,18 @@
 // Reusable Utilities & Formatters
 export const CURRENCIES = [
-  'INR', 'USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'CHF', 'CNY', 'SGD', 'THB', 'NZD', 'SEK', 'NOK', 'KRW', 'MXN', 'BRL', 'ZAR',
+  'INR', 'USD', 'EUR', 'GBP', 'JPY', 'AUD', 'CAD', 'CHF', 'CNY', 'SGD', 'THB', 'NZD', 'SEK', 'NOK', 'KRW', 'MXN', 'BRL', 'ZAR', 'AED', 'SAR', 'IDR', 'MYR', 'TRY', 'VND', 'LKR', 'NPR', 'PHP', 'HUF', 'PLN', 'DKK', 'CZK', 'HKD',
 ];
 
 const COUNTRY_CURRENCY_MAP = {
   FR: 'EUR', DE: 'EUR', IT: 'EUR', ES: 'EUR', NL: 'EUR', PT: 'EUR', AT: 'EUR', BE: 'EUR', IE: 'EUR', FI: 'EUR', GR: 'EUR',
+  AE: 'AED', SA: 'SAR', ID: 'IDR', MY: 'MYR', TR: 'TRY', VN: 'VND', LK: 'LKR', NP: 'NPR', PH: 'PHP', HU: 'HUF',
+  PL: 'PLN', DK: 'DKK', CZ: 'CZK', HK: 'HKD', EE: 'EUR', LT: 'EUR', LV: 'EUR', SI: 'EUR', SK: 'EUR', CY: 'EUR', MT: 'EUR', HR: 'EUR',
   GB: 'GBP', US: 'USD', IN: 'INR', JP: 'JPY', AU: 'AUD', CA: 'CAD', CH: 'CHF', CN: 'CNY', SG: 'SGD', TH: 'THB',
   NZ: 'NZD', SE: 'SEK', NO: 'NOK', KR: 'KRW', MX: 'MXN', BR: 'BRL', ZA: 'ZAR',
 };
 
 export function guessCurrencyByCountry(countryCode) {
-  if (!countryCode) return 'EUR';
-  return COUNTRY_CURRENCY_MAP[countryCode.toUpperCase()] || 'EUR';
+  return COUNTRY_CURRENCY_MAP[countryCode?.toUpperCase()] || '';
 }
 
 export function generateId(prefix = 'id') {
@@ -20,10 +21,12 @@ export function generateId(prefix = 'id') {
 
 export function debounce(fn, delay = 350) {
   let timer = null;
-  return (...args) => {
+  function debounced(...args) {
     clearTimeout(timer);
     timer = setTimeout(() => fn(...args), delay);
-  };
+  }
+  debounced.cancel = () => clearTimeout(timer);
+  return debounced;
 }
 
 export function formatCurrency(amount, currency = 'INR') {
@@ -115,12 +118,16 @@ export function getWeatherInfo(code) {
 }
 
 export function getTodayISO() {
-  return new Date().toISOString().split('T')[0];
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 export function addDaysISO(dateStr, days) {
-  const d = new Date(`${dateStr}T00:00:00`);
-  d.setDate(d.getDate() + days);
+  // Do calendar arithmetic in one timezone, even across daylight-saving changes.
+  const d = new Date(`${dateStr}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().split('T')[0];
 }
 

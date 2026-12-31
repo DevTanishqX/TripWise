@@ -4,6 +4,8 @@ const initialState = {
   theme: 'light',
   defaultCurrency: 'INR',
   selectedDestination: null,
+  openModal: null,
+  tripDestination: null,
   weather: null,
   currency: {
     amount: 50000,
