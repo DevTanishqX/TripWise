@@ -2,7 +2,7 @@
 
 const GEO_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const WEATHER_URL = 'https://api.open-meteo.com/v1/forecast';
-const CURRENCY_URL = 'https://api.frankfurter.dev/v1/latest';
+const CURRENCY_URL = 'https://api.frankfurter.dev/v2/rate';
 
 async function fetchJson(url, options = {}) {
   const response = await fetch(url, options);
@@ -73,13 +73,9 @@ export async function fetchWeather(latitude, longitude, timezone = 'auto', { sig
 }
 
 export async function convertCurrency(amount, from, to, { signal } = {}) {
-  const params = new URLSearchParams({
-    base: from,
-    symbols: to,
-  });
-  const data = await fetchJson(`${CURRENCY_URL}?${params}`, { signal });
-  const rate = data.rates?.[to];
-  if (typeof rate !== 'number') {
+  const data = await fetchJson(`${CURRENCY_URL}/${from}/${to}`, { signal });
+  const rate = data.rate;
+  if (!Number.isFinite(rate) || rate <= 0 || !Number.isFinite(Number(amount) * rate)) {
     throw new Error(`Exchange rate unavailable for ${from} → ${to}.`);
   }
 

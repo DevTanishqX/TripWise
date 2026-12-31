@@ -1,11 +1,12 @@
 // TripWise — Main Application Entry Point
-import { state, subscribe, getActiveTrip, resetState } from './state.js';
+import { state, subscribe, getActiveTrip, resetState, notify } from './state.js';
 import { loadPersistedData, savePersistedData, clearPersistedData } from './storage.js';
-import { guessCurrencyByCountry } from './utils.js';
-import { showToast, setGlobalLoading } from './ui/states.js';
+import { showToast, setGlobalLoading, closeModal } from './ui/states.js';
 import {
   runCitySearch,
   debouncedDropdownSearch,
+  debouncedTripSearch,
+  retrySearch,
   clearSearchDropdown,
   findCityById,
   isFavourite,
@@ -15,12 +16,15 @@ import { loadWeatherForDestination, renderWeatherSection } from './features/weat
 import {
   populateCurrencySelects,
   runCurrencyConversion,
+  setDestinationCurrency,
+  clearConversion,
   renderCurrencyResult,
   swapCurrencies,
 } from './features/currency.js';
 import { runComparison, renderCompareInitial } from './features/compare.js';
 import {
   openTripModal,
+  setTripDestination,
   handleTripFormSubmit,
   duplicateTrip,
   deleteTrip,
@@ -71,6 +75,10 @@ function updateHeaderDestination() {
   const subtitleEl = document.getElementById('dashboardSubtitle');
   const favBtn = document.getElementById('dashboardFavBtn');
   const dest = state.selectedDestination;
+  const trip = getActiveTrip();
+  const canAdd = trip && (!dest || trip.destination?.id === dest.id);
+  document.querySelector('#dashboardNewActivityBtn span').textContent = canAdd ? '+ Add Activity' : '+ New Trip';
+  document.getElementById('editBudgetBtn').textContent = trip ? 'Edit Trip' : 'New Trip';
 
   if (!dest) {
     badge?.classList.add('hidden');
@@ -86,35 +94,30 @@ function updateHeaderDestination() {
   badge?.classList.remove('hidden');
   if (nameEl) nameEl.textContent = `${dest.name}, ${dest.countryCode || dest.country}`;
   if (titleEl) titleEl.textContent = `${dest.name}, ${dest.country}`;
-  if (subtitleEl) subtitleEl.textContent = `Live weather, 7-day forecast, and travel budget overview for ${dest.name}.`;
+  if (subtitleEl) subtitleEl.textContent = `Local time, current weather and a seven-day forecast for ${dest.name}.`;
   if (favBtn) {
     favBtn.disabled = false;
     favBtn.querySelector('span').textContent = isFavourite(dest.id) ? '★ Favourited' : '☆ Save Favourite';
   }
 }
 
-async function selectDestination(city) {
-  if (!city) return;
+function selectDestination(city, showDashboard = true) {
   state.selectedDestination = city;
   clearSearchDropdown();
+  document.getElementById('headerSearchInput').value = '';
   updateHeaderDestination();
-  switchView('dashboard');
+  if (showDashboard) switchView('dashboard');
 
-  const localCurr = guessCurrencyByCountry(city.countryCode);
-  const baseCurr = state.defaultCurrency || 'INR';
-  if (localCurr !== baseCurr) {
-    state.currency.from = baseCurr;
-    state.currency.to = localCurr;
-    const fromEl = document.getElementById('currencyFrom');
-    const toEl = document.getElementById('currencyTo');
-    if (fromEl) fromEl.value = baseCurr;
-    if (toEl) toEl.value = localCurr;
-  }
+  // The two cards load independently and each handles its own retry.
+  loadWeatherForDestination(city);
+  setDestinationCurrency(city, getActiveTrip());
+}
 
-  await Promise.allSettled([
-    loadWeatherForDestination(city),
-    localCurr !== baseCurr ? runCurrencyConversion({ silent: true }) : Promise.resolve(),
-  ]);
+function syncActiveTrip() {
+  state.filters = { date: 'all', category: 'all' };
+  document.getElementById('filterCategory').value = 'all';
+  const trip = getActiveTrip();
+  selectDestination(trip?.destination || null, false);
 }
 
 function toggleFavourite(city) {
@@ -147,6 +150,7 @@ function renderAll() {
 function bindEvents() {
   // Navigation & mobile sidebar
   document.addEventListener('click', (e) => {
+    if (!e.target.closest('.header-search-wrap')) clearSearchDropdown();
     const navBtn = e.target.closest('[data-nav]');
     if (navBtn) {
       e.preventDefault();
@@ -156,7 +160,8 @@ function bindEvents() {
 
     const closeModalBtn = e.target.closest('[data-close-modal]');
     if (closeModalBtn) {
-      document.getElementById(closeModalBtn.dataset.closeModal)?.classList.add('hidden');
+      clearSearchDropdown('trip');
+      closeModal();
       return;
     }
 
@@ -166,7 +171,7 @@ function bindEvents() {
       const target = retryBtn.dataset.retry;
       if (target === 'weather' && state.selectedDestination) loadWeatherForDestination(state.selectedDestination);
       if (target === 'currency') runCurrencyConversion();
-      if (target === 'search') runCitySearch(document.getElementById('pageSearchInput').value, 'page');
+      if (target === 'search') retrySearch(retryBtn);
       if (target === 'compare') {
         runComparison(
           document.getElementById('compareCityA').value,
@@ -180,7 +185,13 @@ function bindEvents() {
     const cityBtn = e.target.closest('[data-select-city]');
     if (cityBtn) {
       const city = findCityById(cityBtn.dataset.selectCity);
-      if (city) selectDestination(city);
+      if (!city) return;
+      if (cityBtn.closest('#tripSearchResults')) {
+        setTripDestination(city);
+        document.getElementById('tripDestination').focus();
+      } else {
+        selectDestination(city);
+      }
       return;
     }
 
@@ -189,7 +200,6 @@ function bindEvents() {
     if (favToggle) {
       const city = findCityById(favToggle.dataset.toggleFavId);
       toggleFavourite(city);
-      runCitySearch(document.getElementById('pageSearchInput').value, 'page');
       return;
     }
 
@@ -207,10 +217,8 @@ function bindEvents() {
       state.activeTripId = openTripBtn.dataset.openTrip;
       savePersistedData(state);
       const trip = getActiveTrip();
-      if (trip?.destination) {
-        selectDestination(trip.destination);
-      }
-      renderAll();
+      notify('activeTrip');
+      switchView('dashboard');
       showToast(`Opened "${trip?.name}"`, 'success');
       return;
     }
@@ -255,11 +263,6 @@ function bindEvents() {
       openTripModal();
       return;
     }
-
-    // Close search dropdown when clicking outside
-    if (!e.target.closest('.header-search-wrap')) {
-      clearSearchDropdown();
-    }
   });
 
   // Mobile menu toggle
@@ -273,7 +276,8 @@ function bindEvents() {
 
   // Header search (debounced + submit)
   document.getElementById('headerSearchInput')?.addEventListener('input', (e) => {
-    debouncedDropdownSearch(e.target.value);
+    clearSearchDropdown();
+    if (e.target.value.trim().length >= 2) debouncedDropdownSearch(e.target.value);
   });
   document.getElementById('headerSearchForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -309,10 +313,16 @@ function bindEvents() {
   document.getElementById('dashboardFavBtn')?.addEventListener('click', () => {
     if (state.selectedDestination) toggleFavourite(state.selectedDestination);
   });
-  document.getElementById('dashboardNewActivityBtn')?.addEventListener('click', () => openActivityModal());
+  document.getElementById('dashboardNewActivityBtn').addEventListener('click', () => {
+    const trip = getActiveTrip();
+    const city = state.selectedDestination;
+    if (!trip || (city && city.id !== trip.destination?.id)) openTripModal();
+    else openActivityModal();
+  });
   document.getElementById('editBudgetBtn')?.addEventListener('click', () => openTripModal(getActiveTrip()));
 
   // Currency form
+  document.getElementById('currencyForm').addEventListener('input', () => clearConversion());
   document.getElementById('currencyForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
     runCurrencyConversion();
@@ -329,7 +339,23 @@ function bindEvents() {
   });
 
   // Trip buttons & form
-  document.getElementById('newTripSidebarBtn')?.addEventListener('click', () => openTripModal());
+  const cityInput = document.getElementById('tripDestination');
+  cityInput.addEventListener('input', () => {
+    state.tripDestination = null;
+    clearSearchDropdown('trip');
+    document.getElementById('tripDestinationHint').textContent = 'Type at least two letters, then choose a city.';
+    if (cityInput.value.trim().length >= 2) debouncedTripSearch(cityInput.value);
+  });
+  cityInput.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || state.tripDestination) return;
+    e.preventDefault();
+    debouncedTripSearch.cancel();
+    runCitySearch(cityInput.value, 'trip');
+  });
+  document.getElementById('newTripSidebarBtn').addEventListener('click', () => {
+    closeMobileSidebar();
+    openTripModal();
+  });
   document.getElementById('createTripBtn')?.addEventListener('click', () => openTripModal());
   document.getElementById('tripForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -360,6 +386,7 @@ function bindEvents() {
   // Settings
   document.getElementById('defaultBaseCurrency')?.addEventListener('change', (e) => {
     state.defaultCurrency = e.target.value;
+    setDestinationCurrency(state.selectedDestination, getActiveTrip());
     savePersistedData(state);
     showToast(`Default currency set to ${state.defaultCurrency}`, 'success');
   });
@@ -379,10 +406,11 @@ function bindEvents() {
 
   document.getElementById('clearDataBtn')?.addEventListener('click', () => {
     if (confirm('Reset all saved trips, favourites, and preferences? This cannot be undone.')) {
-      clearPersistedData();
+      if (!clearPersistedData()) return;
       resetState();
       applyTheme('light');
       populateCurrencySelects();
+      syncActiveTrip();
       renderAll();
       showToast('All local data cleared', 'info');
     }
@@ -391,7 +419,8 @@ function bindEvents() {
   // Close modals on Escape key
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      document.querySelectorAll('.modal').forEach((m) => m.classList.add('hidden'));
+      clearSearchDropdown('trip');
+      closeModal();
       clearSearchDropdown();
       closeMobileSidebar();
     }
@@ -404,7 +433,8 @@ subscribe((_, slice) => {
   setGlobalLoading(anyLoading);
 
   if (slice === 'weather') renderWeatherSection();
-  if (slice === 'trips' || slice === 'itinerary') {
+  if (slice === 'activeTrip') syncActiveTrip();
+  if (slice === 'trips' || slice === 'itinerary' || slice === 'activeTrip') {
     renderSavedTrips();
     renderItineraryView();
     renderUpcomingItinerary();
@@ -420,6 +450,16 @@ function init() {
   state.favourites = persisted.favourites;
   state.defaultCurrency = persisted.defaultCurrency;
   state.currency.from = persisted.defaultCurrency;
+  if (state.currency.from === 'EUR') state.currency.to = 'USD';
+
+  document.querySelectorAll('[data-credit]').forEach((element) => {
+    const location = '<a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a>';
+    const source = '<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>';
+    const license = '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>';
+    element.innerHTML = element.dataset.credit === 'weather'
+      ? `Weather by ${source} · Locations by ${location} · ${license} · Values rounded`
+      : `Locations by ${location} via ${source} · ${license} · Coordinates rounded`;
+  });
 
   applyTheme(persisted.theme);
   populateCurrencySelects();
