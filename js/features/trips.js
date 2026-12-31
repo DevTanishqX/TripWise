@@ -1,18 +1,20 @@
 // Saved Trips Management (Create, Edit, Open, Duplicate, Delete)
-import { state, getActiveTrip, notify } from '../state.js';
+import { state, notify } from '../state.js';
 import { savePersistedData } from '../storage.js';
 import { addDaysISO, escapeHtml, formatCurrency, formatDate, generateId, getTodayISO } from '../utils.js';
 import { validateTripForm } from '../validation.js';
-import { renderEmptyState, showToast } from '../ui/states.js';
+import { clearSearchDropdown } from './search.js';
+import { renderEmptyState, showToast, showModal, closeModal } from '../ui/states.js';
 
-export function ensureActiveTrip() {
-  let trip = getActiveTrip();
-  if (trip) return trip;
-  if (state.trips.length) {
-    state.activeTripId = state.trips[0].id;
-    return state.trips[0];
-  }
-  return null;
+export function setTripDestination(city) {
+  clearSearchDropdown('trip');
+  state.tripDestination = city;
+  document.getElementById('tripFormError').classList.add('hidden');
+  const input = document.getElementById('tripDestination');
+  input.value = city ? [city.name, city.region, city.country].filter(Boolean).join(', ') : '';
+  document.getElementById('tripDestinationHint').textContent = city
+    ? 'City selected. Type another name to change it.'
+    : 'Type at least two letters, then choose a city.';
 }
 
 export function openTripModal(trip = null) {
@@ -32,8 +34,8 @@ export function openTripModal(trip = null) {
   document.getElementById('tripCurrency').value = trip?.currency || state.defaultCurrency || 'INR';
   document.getElementById('tripNotes').value = trip?.notes || '';
 
-  modal.classList.remove('hidden');
-  document.getElementById('tripName').focus();
+  setTripDestination(trip ? trip.destination : state.selectedDestination);
+  showModal('tripModal', 'tripName');
 }
 
 export function handleTripFormSubmit() {
@@ -44,12 +46,17 @@ export function handleTripFormSubmit() {
     name: document.getElementById('tripName').value.trim(),
     startDate: document.getElementById('tripStartDate').value,
     endDate: document.getElementById('tripEndDate').value,
-    budget: Number(document.getElementById('tripBudget').value),
+    budget: document.getElementById('tripBudget').value,
+    destination: state.tripDestination,
     currency: document.getElementById('tripCurrency').value,
     notes: document.getElementById('tripNotes').value.trim(),
   };
 
-  const error = validateTripForm(data);
+  const existing = state.trips.find((trip) => trip.id === id);
+  let error = validateTripForm(data);
+  if (!error && existing?.activities.some((a) => a.date < data.startDate || a.date > data.endDate)) {
+    error = 'These dates would exclude saved activities. Move those activities first or widen the date range.';
+  }
   if (error) {
     errEl.textContent = error;
     errEl.classList.remove('hidden');
@@ -57,17 +64,14 @@ export function handleTripFormSubmit() {
   }
   errEl.classList.add('hidden');
 
-  if (id) {
-    const existing = state.trips.find((t) => t.id === id);
-    if (existing) {
-      Object.assign(existing, data);
-      showToast(`Updated "${existing.name}"`, 'success');
-    }
+  data.budget = Number(data.budget);
+  if (existing) {
+    Object.assign(existing, data);
+    showToast(`Updated "${existing.name}"`, 'success');
   } else {
     const newTrip = {
       id: generateId('trip'),
       ...data,
-      destination: state.selectedDestination ? { ...state.selectedDestination } : null,
       activities: [],
       createdAt: new Date().toISOString(),
     };
@@ -77,14 +81,19 @@ export function handleTripFormSubmit() {
   }
 
   savePersistedData(state);
-  document.getElementById('tripModal').classList.add('hidden');
-  notify('trips');
+  closeModal();
+  notify(!existing || existing.id === state.activeTripId ? 'activeTrip' : 'trips');
   return true;
 }
 
 export function duplicateTrip(tripId) {
   const orig = state.trips.find((t) => t.id === tripId);
   if (!orig) return;
+  if (!orig.destination || orig.budget <= 0) {
+    showToast('Choose a destination and positive budget before duplicating this trip.', 'warning');
+    openTripModal(orig);
+    return;
+  }
 
   const copy = {
     ...structuredClone(orig),
@@ -97,7 +106,7 @@ export function duplicateTrip(tripId) {
   state.trips.unshift(copy);
   state.activeTripId = copy.id;
   savePersistedData(state);
-  notify('trips');
+  notify('activeTrip');
   showToast(`Duplicated "${orig.name}"`, 'success');
 }
 
@@ -106,11 +115,12 @@ export function deleteTrip(tripId) {
   if (idx === -1) return;
   const name = state.trips[idx].name;
   state.trips.splice(idx, 1);
-  if (state.activeTripId === tripId) {
+  const wasActive = state.activeTripId === tripId;
+  if (wasActive) {
     state.activeTripId = state.trips[0]?.id || null;
   }
   savePersistedData(state);
-  notify('trips');
+  notify(wasActive ? 'activeTrip' : 'trips');
   showToast(`Deleted "${name}"`, 'info');
 }
 
