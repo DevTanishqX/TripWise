@@ -86,13 +86,7 @@ function loadComparison(index) {
   return Promise.all(jobs);
 }
 function refreshComparison() {
-  const refresh = $('#refresh');
-  refresh.classList.add('spin');
-  const jobs = [loadComparison(0), loadComparison(1)];
-  state.compareJobs = jobs;
-  return Promise.allSettled(jobs).then(() => {
-    if (state.compareJobs === jobs && state.page === 'compare') refresh.classList.remove('spin');
-  });
+  return Promise.allSettled([loadComparison(0), loadComparison(1)]);
 }
 
 export { refreshComparison, loadComparison, comparisonPage, renderComparison };

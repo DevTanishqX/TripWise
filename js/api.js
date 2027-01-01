@@ -1,11 +1,21 @@
+import { state } from './state.js';
 import { validCity, validDate } from './validation.js';
 import { cityKey, currencies, addDays } from './utils.js';
+
+// A weather response can arrive while a search or a conversion is still pending.
+export const requestEvents = new EventTarget();
+function changePending(count) {
+  state.pendingRequests += count;
+  requestEvents.dispatchEvent(new Event('change'));
+}
 
 // Open-Meteo and Frankfurter are read-only. Only our application saves trip changes.
 async function getJSON(url, signal) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
-  signal?.addEventListener('abort', cancel);
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener('abort', cancel);
+  changePending(1);
   const timer = setTimeout(cancel, 9000);
   try {
     const response = await fetch(url, { signal: controller.signal });
@@ -14,6 +24,7 @@ async function getJSON(url, signal) {
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', cancel);
+    changePending(-1);
   }
 }
 

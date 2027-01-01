@@ -165,6 +165,8 @@ function stats(trip) {
     paidByCategory,
     planned,
     paid,
+    paidPercent: (paid / trip.budget) * 100,
+    balance: Math.round((trip.budget - paid) * 100) / 100,
     left,
     average: planned / duration(trip),
     percent: (planned / trip.budget) * 100,

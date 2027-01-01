@@ -21,7 +21,7 @@ function closeMenu() {
 function navigate(page) {
   closeMenu();
   hideSearches();
-  if (state.page === 'compare') $('#refresh').classList.remove('spin');
+  if (state.page === 'compare') state.compare.forEach((entry) => entry.job?.abort());
   state.page = page;
   if (page === 'dashboard') {
     state.category = '';
@@ -37,13 +37,13 @@ function navigate(page) {
   if (page === 'compare') refreshComparison();
   if (page === 'explore') $('#global').focus();
 }
-function openTrip(id) {
+function openTrip(id, page = 'dashboard') {
   state.preview = null;
   state.db.activeId = id;
   resetView();
   const stored = persist();
   loadDestination();
-  navigate('dashboard');
+  navigate(page);
   return stored;
 }
 function previewCity(city) {

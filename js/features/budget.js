@@ -17,7 +17,9 @@ function dashboardCosts(b, currency) {
   });
   return `<div class="cost-summary">
     <div class="cost-metrics">
-      <div>Paid<strong>${money(b.paid, currency)}</strong></div>
+      <div>Paid · ${Number(b.paidPercent.toFixed(2))}%<strong>${money(b.paid, currency)}</strong></div>
+      <div>Balance after payments<strong class="${b.balance < 0 ? 'negative' : ''}">${money(b.balance, currency)}</strong></div>
+      <div>Unpaid plans<strong>${money(b.planned - b.paid, currency)}</strong></div>
       <div>Daily average<strong>${money(b.average, currency)}</strong></div>
     </div>
     ${rows.length ? `<div class="cost-labels"><span>Category</span><span>Paid</span><span>Planned</span></div>${rows.join('')}` : '<p class="muted">Add an activity to see spending by category.</p>'}
@@ -41,7 +43,7 @@ function budgetCard(t) {
       </div>
       <div class="budget-totals">
         <div><span><i></i>Planned</span><strong>${money(b.planned, code)}</strong></div>
-        <div><span><i></i>${b.left < 0 ? 'Over budget' : 'Remaining'}</span>
+        <div><span><i></i>${b.left < 0 ? 'Over budget (plan)' : 'Left after plans'}</span>
           <strong class="${b.left < 0 ? 'negative' : ''}">${money(Math.abs(b.left), code)}</strong></div>
       </div>
     </div>
@@ -83,7 +85,7 @@ function budgetPage() {
       <section class="card"><h2>Expenses by category</h2>
         <div class="totals">${[
           ['Planned', b.planned],
-          ['Paid', b.paid],
+          [`Paid · ${Number(b.paidPercent.toFixed(2))}%`, b.paid],
           ['Daily average', b.average],
         ]
           .map(([label, n]) => `<div><small>${label}</small><strong>${money(n, code)}</strong></div>`)
@@ -91,7 +93,7 @@ function budgetPage() {
         ${breakdown || empty('No costs yet', 'Add activities to see the breakdown.')}
         <p class="muted">Planned costs include paid expenses. The daily average covers the whole trip.</p>
         <div class="between total paid-total"><span>Unpaid plans</span><strong>${money(b.planned - b.paid, code)}</strong></div>
-        <div class="between"><span>Balance after payments</span><strong>${money(t.budget - b.paid, code)}</strong></div>
+        <div class="between"><span>Balance after payments</span><strong>${money(b.balance, code)}</strong></div>
       </section>
       <section class="card"><h2>Expense history</h2><p class="muted">Select a payment status to change it.</p>
       ${

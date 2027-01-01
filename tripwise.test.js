@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as utils from './js/utils.js';
 import * as storage from './js/storage.js';
 import * as validation from './js/validation.js';
+import { state } from './js/state.js';
 import * as api from './js/api.js';
 
 const m = { ...utils, ...storage, ...validation, ...api };
@@ -30,6 +31,8 @@ test('budget separates planned, paid, remaining and daily average', () => {
   assert.equal(b.paid, 26350);
   assert.equal(b.byCategory.Food, 4400);
   assert.equal(b.percent, 48);
+  assert.equal(b.balance, 63650);
+  assert.equal(b.paidPercent.toFixed(2), '29.28');
 });
 test('edits, overspending and deletions update totals without a second ledger', () => {
   const trip = m.exampleTrip();
@@ -203,4 +206,53 @@ test('marking lunch paid changes paid costs only', () => {
   assert.equal(after.paidByCategory.Food, 1250);
   assert.equal(after.left, before.left);
   assert.equal(after.planned, before.planned);
+});
+
+test('a plan can be over budget before the actual payments are', () => {
+  const trip = m.exampleTrip();
+  trip.budget = 100;
+  trip.items = [
+    { category: 'Food', cost: 85.55, paid: true },
+    { category: 'Hotel', cost: 20.2, paid: false },
+  ];
+  const before = m.stats(trip);
+  assert.equal(before.balance, 14.45);
+  assert.equal(before.left, -5.75);
+  trip.items[1].paid = true;
+  const after = m.stats(trip);
+  assert.equal(after.balance, -5.75);
+  assert.equal(after.left, before.left);
+  assert.ok(after.paidPercent > 100);
+});
+
+test('loading stays active until all requests finish, even when one fails', async () => {
+  let finish;
+  load(async (url) => {
+    if (url.includes('geocoding')) return { ok: false, status: 503 };
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  });
+  const quote = api.getRate('INR', 'EUR');
+  const search = api.searchCities('Paris');
+  assert.equal(state.pendingRequests, 2);
+  await assert.rejects(search, /503/);
+  assert.equal(state.pendingRequests, 1);
+  finish(await mock({ rate: 0.01, date: '2027-01-01' })());
+  await quote;
+  assert.equal(state.pendingRequests, 0);
+});
+
+test('cancelling a city search clears the shared loading state', async () => {
+  load(
+    (url, { signal }) =>
+      new Promise((resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason));
+      })
+  );
+  const job = new AbortController();
+  const search = api.searchCities('London', job.signal);
+  job.abort();
+  await assert.rejects(search, { name: 'AbortError' });
+  assert.equal(state.pendingRequests, 0);
 });

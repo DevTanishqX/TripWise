@@ -7,6 +7,8 @@ const state = {
   db,
   page: 'dashboard',
   preview: null,
+  modalOpen: false,
+  pendingRequests: 0,
   stop: 0,
   day: '',
   category: '',
