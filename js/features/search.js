@@ -22,7 +22,8 @@ function results(id, places, caption = '', problem = '') {
   if (!list) return;
   const content = places
     .map(
-      (c, i) => `<button type="button" data-action="choose" data-source="${id}" data-index="${i}">
+      (c, i) => `<button type="button" data-action="choose" data-source="${id}" data-index="${i}"
+      data-city="${esc(c.name)}" data-country="${esc(c.country)}" data-lat="${esc(c.lat)}" data-lon="${esc(c.lon)}">
     <span class="thumb">${cover(c)}</span>
     <span><strong>${esc(c.name)}</strong><small>${esc([c.region, c.country].filter(Boolean).join(', '))}</small></span></button>`
     )

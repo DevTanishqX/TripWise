@@ -104,7 +104,6 @@ async function refreshWeather() {
   state.weatherJob = job;
   state.weather = null;
   state.weatherError = false;
-  $('#refresh').classList.add('spin');
   renderWeather();
   try {
     const w = await getWeather(city, job.signal);
@@ -114,10 +113,7 @@ async function refreshWeather() {
     state.weatherError = true;
     if (activeTrip()?.sample && cityKey(city) === cityKey(cities[0])) state.weather = sampleForecast();
   } finally {
-    if (job === state.weatherJob) {
-      $('#refresh').classList.remove('spin');
-      renderWeather();
-    }
+    if (job === state.weatherJob) renderWeather();
   }
 }
 
