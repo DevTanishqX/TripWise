@@ -1,96 +1,101 @@
-// Form Validation & Conflict Detection Rules
-import { timeToMinutes } from './utils.js';
+import { addDays, categories, currencies } from './utils.js';
 
-export function validateSearch(query) {
-  const trimmed = (query || '').trim();
-  if (!trimmed) return 'Please enter a city or destination name.';
-  if (trimmed.length < 2) return 'Please enter at least 2 characters to search.';
-  return null;
+function validDate(value) {
+  return (
+    typeof value === 'string' &&
+    /^\d{4}-\d\d-\d\d$/.test(value) &&
+    Number.isFinite(Date.parse(value)) &&
+    addDays(value, 0) === value &&
+    value >= '1000-01-01' &&
+    value <= '9999-12-31'
+  );
+}
+function validTime(value) {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+function validCost(n) {
+  return Number.isFinite(n) && n >= 0 && n <= Number.MAX_SAFE_INTEGER / 100;
 }
 
-export function validateCurrencyForm({ amount, from, to }) {
-  if (amount === '' || amount === null || amount === undefined) {
-    return 'Amount cannot be empty.';
-  }
-  const num = Number(amount);
-  if (!Number.isFinite(num)) return 'Amount must be a valid number.';
-  if (num <= 0) return 'Amount must be greater than zero.';
-  if (!from) return 'Please select a source currency.';
-  if (!to) return 'Please select a destination currency.';
-  if (from === to) return 'Source and destination currencies must be different.';
-  return null;
+function overlap(items, candidate) {
+  // Endpoints can touch. Editing a card must never make it clash with itself.
+  return items.find(
+    (item) =>
+      item.id !== candidate.id &&
+      item.date === candidate.date &&
+      candidate.start < item.end &&
+      candidate.end > item.start
+  );
 }
 
-export function validateActivityForm(data) {
-  if (!data.title?.trim()) return 'Activity title is required.';
-  if (!data.date) return 'Date is required.';
-  if (!data.startTime) return 'Start time is required.';
-  if (!data.endTime) return 'End time is required.';
-  if (timeToMinutes(data.endTime) <= timeToMinutes(data.startTime)) {
-    return 'End time must be after start time.';
-  }
-  if (!data.location?.trim()) return 'Location cannot be empty.';
-  const cost = Number(data.cost);
-  if (!Number.isFinite(cost) || cost < 0) {
-    return 'Estimated cost cannot be negative.';
-  }
-  return null;
+function validateActivity(trip, item, checkTimeClash = true) {
+  if (!item.name.trim()) return 'Enter an activity name.';
+  if (!item.location.trim()) return 'Enter a location.';
+  if (!validDate(item.date) || item.date < trip.start || item.date > trip.end)
+    return 'Pick a day within this trip.';
+  if (!validTime(item.start) || !validTime(item.end) || item.start >= item.end)
+    return 'Choose an end time after the start time.';
+  if (!validCost(item.cost)) return 'Enter a valid cost of zero or more.';
+  if (!Object.hasOwn(categories, item.category)) return 'Choose a category.';
+  if (!trip.places[item.stop]) return 'Choose a destination for the activity.';
+  const conflict = checkTimeClash && overlap(trip.items, item);
+  if (conflict)
+    return `This overlaps with “${conflict.name}” (${conflict.start}–${conflict.end}). Pick another time.`;
+  return '';
 }
 
-export function validateTripForm(data) {
-  if (!data.name?.trim()) return 'Trip name is required.';
-  if (!data.startDate) return 'Start date is required.';
-  if (!data.endDate) return 'End date is required.';
-  if (data.endDate < data.startDate) {
-    return 'End date cannot be before the start date.';
+function validCity(c) {
+  if (!c || !['name', 'region', 'country', 'code', 'zone'].every((k) => typeof c[k] === 'string'))
+    return false;
+  if (
+    !c.name ||
+    !Number.isFinite(c.lat) ||
+    !Number.isFinite(c.lon) ||
+    Math.abs(c.lat) > 90 ||
+    Math.abs(c.lon) > 180
+  )
+    return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: c.zone });
+    return true;
+  } catch {
+    return false;
   }
-  if (data.budget === '') return 'Enter a trip budget.';
-  const budget = Number(data.budget);
-  if (!Number.isFinite(budget) || budget <= 0) {
-    return 'Trip budget must be greater than zero.';
-  }
-  if (!data.destination) return 'Choose a destination from the city results.';
-  if (!data.currency) return 'Please select a budget currency.';
-  return null;
+}
+function validTrip(t) {
+  if (
+    !t ||
+    !t.name ||
+    typeof t.name !== 'string' ||
+    !/^[\w-]+$/.test(t.id) ||
+    typeof t.id !== 'string' ||
+    !currencies.includes(t.currency) ||
+    !validCost(t.budget) ||
+    t.budget === 0 ||
+    !validDate(t.start) ||
+    !validDate(t.end) ||
+    t.end < t.start ||
+    typeof t.notes !== 'string' ||
+    typeof t.created !== 'string' ||
+    !Array.isArray(t.places) ||
+    !t.places.length ||
+    !t.places.every(validCity) ||
+    !Array.isArray(t.items)
+  )
+    return false;
+  return (
+    t.items.every(
+      (i) =>
+        i &&
+        typeof i.id === 'string' &&
+        /^[\w-]+$/.test(i.id) &&
+        typeof i.name === 'string' &&
+        typeof i.notes === 'string' &&
+        typeof i.location === 'string' &&
+        Number.isInteger(i.stop) &&
+        !validateActivity(t, i, false)
+    ) && new Set(t.items.map((i) => i.id)).size === t.items.length
+  );
 }
 
-export function findOverlappingActivities(activities, candidate, ignoreId = null) {
-  const cStart = timeToMinutes(candidate.startTime);
-  const cEnd = timeToMinutes(candidate.endTime);
-
-  return activities.filter((act) => {
-    if (act.id === ignoreId) return false;
-    if (act.date !== candidate.date) return false;
-    const aStart = timeToMinutes(act.startTime);
-    const aEnd = timeToMinutes(act.endTime);
-    return cStart < aEnd && aStart < cEnd;
-  });
-}
-
-export function detectAllOverlaps(activities) {
-  const byDate = {};
-  for (const act of activities) {
-    if (!byDate[act.date]) byDate[act.date] = [];
-    byDate[act.date].push(act);
-  }
-
-  const overlappingIds = new Set();
-  const conflicts = [];
-
-  for (const [date, list] of Object.entries(byDate)) {
-    const sorted = [...list].sort((a, b) => timeToMinutes(a.startTime) - timeToMinutes(b.startTime));
-    for (let i = 0; i < sorted.length; i++) {
-      for (let j = i + 1; j < sorted.length; j++) {
-        const a = sorted[i];
-        const b = sorted[j];
-        if (timeToMinutes(a.startTime) < timeToMinutes(b.endTime) && timeToMinutes(b.startTime) < timeToMinutes(a.endTime)) {
-          overlappingIds.add(a.id);
-          overlappingIds.add(b.id);
-          conflicts.push({ date, a, b });
-        }
-      }
-    }
-  }
-
-  return { overlappingIds, conflicts };
-}
+export { validCity, validDate, validCost, overlap, validateActivity, validTrip };

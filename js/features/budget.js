@@ -1,81 +1,109 @@
-// Automatic Budget Calculation & Category Breakdown
-import { getActiveTrip } from '../state.js';
-import { daysBetweenInclusive, escapeHtml, formatCurrency } from '../utils.js';
-import { renderEmptyState } from '../ui/states.js';
+import { categories, stats, selectItems } from '../utils.js';
+import { icon, money, button, noTrip, heading, empty, shortDate } from '../ui/states.js';
+import { state, activeTrip } from '../state.js';
+import { converter } from './currency.js';
+import { activityCard } from '../ui/activity.js';
 
-export function renderBudgetSummary() {
-  const container = document.getElementById('budgetSummaryContainer');
-  if (!container) return;
-
-  const trip = getActiveTrip();
-  if (!trip) {
-    renderEmptyState(
-      container,
-      'No active trip budget',
-      'Create or open a trip to track total budget, spending, and category breakdown.'
-    );
-    return;
-  }
-
-  const totalBudget = Number(trip.budget) || 0;
-  const spent = trip.activities.reduce((sum, a) => sum + (Number(a.cost) || 0), 0);
-  const remaining = totalBudget - spent;
-  const days = daysBetweenInclusive(trip.startDate, trip.endDate);
-  const dailyAvg = spent / days;
-  const pct = totalBudget > 0 ? Math.min(100, Math.round((spent / totalBudget) * 100)) : 0;
-  const over = remaining < 0;
-
-  const byCategory = trip.activities.reduce((acc, act) => {
-    const key = act.category || 'Other';
-    acc[key] = (acc[key] || 0) + (Number(act.cost) || 0);
-    return acc;
-  }, {});
-
-  const categoryRows = Object.entries(byCategory)
-    .sort((a, b) => b[1] - a[1])
-    .map(
-      ([cat, amt]) => `
-      <div class="category-row">
-        <span>${escapeHtml(cat)}</span>
-        <strong>${escapeHtml(formatCurrency(amt, trip.currency))}</strong>
-      </div>
-    `
-    )
-    .join('');
-
-  container.innerHTML = `
-    <p class="trip-label">${escapeHtml(trip.name)} · ${escapeHtml(trip.destination?.name || 'Choose a city in Edit Trip')}</p>
-    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0.7rem;">
-      <div class="stat-tile">
-        <div class="stat-label">Total Budget</div>
-        <div class="stat-value">${escapeHtml(formatCurrency(totalBudget, trip.currency))}</div>
-      </div>
-      <div class="stat-tile">
-        <div class="stat-label">Amount Spent</div>
-        <div class="stat-value">${escapeHtml(formatCurrency(spent, trip.currency))}</div>
-      </div>
-      <div class="stat-tile">
-        <div class="stat-label">${over ? 'Over Budget' : 'Remaining'}</div>
-        <div class="stat-value" style="color:${over ? 'var(--danger)' : 'var(--success)'};">${escapeHtml(formatCurrency(Math.abs(remaining), trip.currency))}</div>
-      </div>
-      <div class="stat-tile">
-        <div class="stat-label">Daily Average (${days}d)</div>
-        <div class="stat-value">${escapeHtml(formatCurrency(dailyAvg, trip.currency))}</div>
-      </div>
+// The category links always use the complete itinerary, even when one day is selected.
+function dashboardCosts(b, currency) {
+  const categoriesInUse = Object.keys(b.byCategory).sort((a, z) => b.byCategory[z] - b.byCategory[a]);
+  const rows = categoriesInUse.map((name) => {
+    const [symbol, color] = categories[name];
+    return `<button data-action="budget-category" data-category="${name}" title="Show all ${name} activities">
+      <span><i style="color:${color}">${icon(symbol, 15)}</i>${name}</span>
+      <span>${money(b.paidByCategory[name], currency)}</span>
+      <strong>${money(b.byCategory[name], currency)}</strong>
+    </button>`;
+  });
+  return `<div class="cost-summary">
+    <div class="cost-metrics">
+      <div>Paid<strong>${money(b.paid, currency)}</strong></div>
+      <div>Daily average<strong>${money(b.average, currency)}</strong></div>
     </div>
-
-    <div style="margin-top:0.85rem;">
-      <div style="display:flex;justify-content:space-between;font-size:0.82rem;font-weight:600;">
-        <span>Budget Used</span>
-        <span>${totalBudget > 0 ? `${Math.round((spent / totalBudget) * 100)}%` : '0%'}</span>
-      </div>
-      <div class="progress-track">
-        <div class="progress-fill ${over ? 'over-budget' : ''}" style="width:${pct}%;"></div>
-      </div>
-    </div>
-
-    <div style="margin-top:0.75rem;">
-      ${categoryRows || '<p class="text-muted">No spending recorded yet.</p>'}
-    </div>
-  `;
+    ${rows.length ? `<div class="cost-labels"><span>Category</span><span>Paid</span><span>Planned</span></div>${rows.join('')}` : '<p class="muted">Add an activity to see spending by category.</p>'}
+  </div>`;
 }
+
+function budgetCard(t) {
+  const b = stats(t),
+    code = t.currency;
+  const pct = Math.max(0, Math.min(100, b.percent));
+  return `<section class="card budget-card">
+    <div class="card-title"><h2>Trip budget</h2>${button('edit-budget', 'Edit budget', 'Pencil')}</div>
+    <div class="budget-main">
+      <div class="ring">
+        <svg viewBox="0 0 120 120" aria-hidden="true">
+          <circle cx="60" cy="60" r="52" stroke="var(--subtle)" fill="none" stroke-width="12"/>
+          <circle cx="60" cy="60" r="52" stroke="var(--accent)" fill="none" stroke-width="12"
+            stroke-linecap="${pct ? 'round' : 'butt'}" pathLength="100" stroke-dasharray="${pct} 100" transform="rotate(-90 60 60)"/>
+        </svg>
+        <span><strong>${b.percent > 999 ? '999+' : Math.round(b.percent)}%</strong>Allocated</span>
+      </div>
+      <div class="budget-totals">
+        <div><span><i></i>Planned</span><strong>${money(b.planned, code)}</strong></div>
+        <div><span><i></i>${b.left < 0 ? 'Over budget' : 'Remaining'}</span>
+          <strong class="${b.left < 0 ? 'negative' : ''}">${money(Math.abs(b.left), code)}</strong></div>
+      </div>
+    </div>
+    <div class="between total"><span>Total budget</span><strong>${money(t.budget, code)}</strong></div>
+    ${state.page === 'dashboard' ? dashboardCosts(b, code) : ''}
+    ${
+      state.page === 'budget'
+        ? '<button class="soft full" data-page="itinerary">View itinerary</button>'
+        : '<button class="soft full" data-page="budget">' +
+          icon('Wallet', 17) +
+          ' Manage expenses</button>'
+    }
+  </section>`;
+}
+
+function budgetPage() {
+  const t = activeTrip();
+  if (!t) return noTrip() + converter();
+  const b = stats(t),
+    code = t.currency;
+  const list = selectItems(t, '', '', 'time');
+  const breakdown = Object.entries(b.byCategory)
+    .sort((a, b) => b[1] - a[1])
+    .map(([category, n]) => {
+      const [symbol, color] = categories[category];
+      const percent = b.planned ? (n / b.planned) * 100 : 0;
+      return `<div class="bar-row"><div class="between"><span class="row">${icon(symbol, 17)}${category}</span><strong>${money(n, code)}</strong></div>
+      <div class="bar"><div style="background:${color};width:${percent}%"></div></div></div>`;
+    })
+    .join('');
+  return (
+    heading(
+      'Budget',
+      t.name + ' · ' + code,
+      '<button class="primary" data-action="add-activity">' + icon('Plus') + ' Add expense</button>'
+    ) +
+    `
+    <div class="columns"><div class="stack">
+      <section class="card"><h2>Expenses by category</h2>
+        <div class="totals">${[
+          ['Planned', b.planned],
+          ['Paid', b.paid],
+          ['Daily average', b.average],
+        ]
+          .map(([label, n]) => `<div><small>${label}</small><strong>${money(n, code)}</strong></div>`)
+          .join('')}</div>
+        ${breakdown || empty('No costs yet', 'Add activities to see the breakdown.')}
+        <p class="muted">Planned costs include paid expenses. The daily average covers the whole trip.</p>
+        <div class="between total paid-total"><span>Unpaid plans</span><strong>${money(b.planned - b.paid, code)}</strong></div>
+        <div class="between"><span>Balance after payments</span><strong>${money(t.budget - b.paid, code)}</strong></div>
+      </section>
+      <section class="card"><h2>Expense history</h2><p class="muted">Select a payment status to change it.</p>
+      ${
+        list
+          .map(
+            (item) =>
+              `<div class="day-label">${shortDate(item.date)}</div>${activityCard(item, t, false)}`
+          )
+          .join('') || empty('No expenses yet', 'Each activity adds a line here.')
+      }</section></div>
+      <div class="stack">${budgetCard(t)}${converter()}</div></div>`
+  );
+}
+
+export { budgetCard, budgetPage };

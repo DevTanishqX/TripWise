@@ -1,0 +1,6 @@
+{
+  "name": "tripwise",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test tripwise.test.js" }
+}

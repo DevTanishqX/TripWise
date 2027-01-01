@@ -1,183 +1,80 @@
-// Destination Search (Debounced + AbortController Cancellation)
+import { state } from '../state.js';
+import { $, cover, esc, failed, loading } from '../ui/states.js';
+import { cities, localMatches } from '../utils.js';
 import { searchCities } from '../api.js';
-import { state, setLoading, setError } from '../state.js';
-import { debounce, escapeHtml } from '../utils.js';
-import { validateSearch } from '../validation.js';
-import { renderLoadingState, renderEmptyState, renderErrorState } from '../ui/states.js';
 
-// Each search box owns its request and results. Opening the header menu
-// must not invalidate cards still displayed on the search page.
-const searches = {
-  page: { container: 'pageSearchResults', results: [] },
-  dropdown: { container: 'headerSearchResults', results: [] },
-  trip: { container: 'tripSearchResults', results: [] },
-};
-
-function updateSearchLoading() {
-  setLoading('search', Object.values(searches).some((search) => search.controller));
+// Each input has its own timer and controller, including the two comparison searches.
+function hideSearches(except = '') {
+  document.querySelectorAll('[data-search]').forEach((input) => {
+    const id = input.id;
+    if (id === except) return;
+    const search = state.searches[id];
+    clearTimeout(search?.timer);
+    search?.job?.abort();
+    $('#' + id + '-list').hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+  });
 }
-
-export const debouncedDropdownSearch = debounce((query) => runCitySearch(query, 'dropdown'));
-export const debouncedTripSearch = debounce((query) => runCitySearch(query, 'trip'));
-
-export function clearSearchDropdown(target = 'dropdown') {
-  const search = searches[target];
-  if (target === 'trip') debouncedTripSearch.cancel();
-  else debouncedDropdownSearch.cancel();
-  search.controller?.abort();
-  search.controller = null;
-  search.results = [];
-  const list = document.getElementById(search.container);
-  list.classList.add('hidden');
-  list.replaceChildren();
-  updateSearchLoading();
-}
-
-export function retrySearch(button) {
-  const target = button.dataset.target;
-  runCitySearch(searches[target].query, target);
-}
-
-export async function runCitySearch(query, target = 'dropdown') {
-  const search = searches[target];
-  const container = document.getElementById(search.container);
-  const pageError = document.getElementById('pageSearchError');
-  search.controller?.abort();
-  search.controller = null;
-  search.results = [];
-  search.query = query;
-  const error = validateSearch(query);
-  if (error) {
-    if (target === 'page') {
-      pageError.textContent = error;
-      pageError.classList.remove('hidden');
-      container.replaceChildren();
-      updateSearchLoading();
-    } else {
-      clearSearchDropdown(target);
-    }
-    return;
-  }
-
-  if (target === 'page') pageError.classList.add('hidden');
-  const controller = new AbortController();
-  search.controller = controller;
-  container.classList.remove('hidden');
-  updateSearchLoading();
-  setError('search', null);
-  renderLoadingState(container, 'Searching destinations...');
-
-  try {
-    const results = await searchCities(query, { count: 8, signal: controller.signal });
-    if (controller.signal.aborted) return;
-    search.results = results;
-    if (!results.length) {
-      renderEmptyState(container, 'No destinations found', `No matches for "${query.trim()}". Try another city name.`);
-    } else if (target === 'page') {
-      renderPageResults(container, results);
-    } else {
-      renderDropdownResults(container, results);
-    }
-  } catch (err) {
-    if (controller.signal.aborted) return;
-    setError('search', err.message);
-    renderErrorState(container, 'Could not reach the destination service.', 'search');
-    container.querySelector('[data-retry]').dataset.target = target;
-  } finally {
-    if (controller === search.controller) {
-      search.controller = null;
-      updateSearchLoading();
-    }
-  }
-}
-
-function renderDropdownResults(container, results) {
-  container.innerHTML = results
+function results(id, places, caption = '', problem = '') {
+  const search = state.searches[id];
+  search.places = places;
+  const list = $('#' + id + '-list');
+  if (!list) return;
+  const content = places
     .map(
-      (city) => `
-      <button type="button" class="search-dropdown-item" data-select-city="${escapeHtml(city.id)}" role="option">
-        <div>
-          <strong>${escapeHtml(city.name)}</strong>
-          <div class="text-muted">${escapeHtml([city.region, city.country].filter(Boolean).join(', '))}</div>
-        </div>
-        <span class="badge">${escapeHtml(city.countryCode || 'CITY')}</span>
-      </button>
-    `
+      (c, i) => `<button type="button" data-action="choose" data-source="${id}" data-index="${i}">
+    <span class="thumb">${cover(c)}</span>
+    <span><strong>${esc(c.name)}</strong><small>${esc([c.region, c.country].filter(Boolean).join(', '))}</small></span></button>`
     )
     .join('');
+  list.innerHTML =
+    (caption ? `<small class="caption">${esc(caption)}</small>` : '') +
+    (problem ? failed(problem, 'retry-search', `data-source="${id}"`) : '') +
+    content;
 }
-
-function renderPageResults(container, results) {
-  container.innerHTML = results
-    .map(
-      (city) => `
-      <article class="result-card">
-        <div>
-          <h3>${escapeHtml(city.name)}</h3>
-          <p class="text-muted">${escapeHtml([city.region, city.country].filter(Boolean).join(', '))}</p>
-        </div>
-        <div class="text-muted">
-          <div>Lat: ${city.latitude.toFixed(2)}, Lon: ${city.longitude.toFixed(2)}</div>
-          <div>Timezone: ${escapeHtml(city.timezone)}</div>
-          ${city.population ? `<div>Population: ${city.population.toLocaleString()}</div>` : ''}
-        </div>
-        <div class="card-actions">
-          <button type="button" class="btn btn-primary btn-sm" data-select-city="${escapeHtml(city.id)}">Select Destination</button>
-          <button type="button" class="btn btn-secondary btn-sm" data-toggle-fav-id="${escapeHtml(city.id)}">
-            ${isFavourite(city.id) ? '★ Saved' : '☆ Favourite'}
-          </button>
-        </div>
-      </article>
-    `
-    )
-    .join('');
-}
-
-export function isFavourite(cityId) {
-  return state.favourites.some((f) => f.id === String(cityId));
-}
-
-export function findCityById(cityId) {
-  const id = String(cityId);
-  return (
-    searches.page.results.find((c) => c.id === id) ||
-    searches.dropdown.results.find((c) => c.id === id) ||
-    searches.trip.results.find((c) => c.id === id) ||
-    state.favourites.find((c) => c.id === id) ||
-    null
+function startSearch(input, immediate = false) {
+  const id = input.id;
+  const term = input.value.trim();
+  hideSearches();
+  const search = { job: new AbortController(), places: [] };
+  state.searches[id] = search;
+  const list = $('#' + id + '-list');
+  list.hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+  if (!term && !immediate) return results(id, cities.slice(0, 5), 'Popular destinations');
+  if (term.length < 2) return results(id, [], 'Type at least two characters.');
+  list.innerHTML = loading('Finding destinations…');
+  search.timer = setTimeout(
+    async () => {
+      try {
+        const matches = await searchCities(term, search.job.signal);
+        if (search.job.signal.aborted) return;
+        if (matches.length) results(id, matches);
+        else results(id, [], 'No destinations found. Try another spelling.');
+      } catch {
+        if (search.job.signal.aborted) return;
+        const matches = localMatches(term);
+        results(id, matches, '', matches.length ? 'Offline suggestions' : 'City search unavailable.');
+      }
+    },
+    immediate ? 0 : 320
   );
 }
 
-export function renderFavourites() {
-  if (searches.page.results.length) {
-    renderPageResults(document.getElementById('pageSearchResults'), searches.page.results);
+function exploreCards() {
+  const favourites = state.db.favourites;
+  function tiles(list, group) {
+    return list
+      .map(
+        (c, i) => `<article class="card place-tile">
+      <button data-action="explore-place" data-group="${group}" data-index="${i}" class="postcard">
+        ${cover(c)}<span>${esc(c.name)}<small>${esc(c.country)}</small></span>
+      </button></article>`
+      )
+      .join('');
   }
-  const container = document.getElementById('favouritesContainer');
-  if (!container) return;
-
-  if (!state.favourites.length) {
-    renderEmptyState(container, 'No favourite destinations yet', 'Search for a city and mark it as a favourite for quick access.');
-    return;
-  }
-
-  container.innerHTML = `
-    <div class="search-results-grid">
-      ${state.favourites
-        .map(
-          (city) => `
-        <article class="result-card">
-          <div>
-            <h3>${escapeHtml(city.name)}</h3>
-            <p class="text-muted">${escapeHtml([city.region, city.country].filter(Boolean).join(', '))}</p>
-          </div>
-          <div class="card-actions">
-            <button type="button" class="btn btn-primary btn-sm" data-select-city="${escapeHtml(city.id)}">Open</button>
-            <button type="button" class="btn btn-ghost btn-sm" data-remove-fav="${escapeHtml(city.id)}">Remove</button>
-          </div>
-        </article>
-      `
-        )
-        .join('')}
-    </div>
-  `;
+  return `<div class="stack">${favourites.length ? `<h2>Favourites</h2><div class="tile-grid">${tiles(favourites, 'favourites')}</div>` : ''}
+    <h2>Popular places</h2><div class="tile-grid">${tiles(cities.slice(0, 8), 'popular')}</div></div>`;
 }
+
+export { hideSearches, startSearch, exploreCards };

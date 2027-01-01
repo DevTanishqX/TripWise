@@ -1,113 +1,98 @@
-// Side-by-Side Destination Comparison (Parallel Fetching)
-import { searchCities, fetchWeather, convertCurrency } from '../api.js';
+import {
+  heading,
+  searchBox,
+  $,
+  loading,
+  failed,
+  money,
+  shortDate,
+  cover,
+  esc,
+  temperature,
+} from '../ui/states.js';
 import { state } from '../state.js';
-import { escapeHtml, formatLocalTime, getWeatherInfo, guessCurrencyByCountry } from '../utils.js';
-import { validateSearch } from '../validation.js';
-import { renderLoadingState, renderEmptyState, renderErrorState } from '../ui/states.js';
+import { countryMoney } from '../utils.js';
+import { cityFacts } from '../ui/layout.js';
+import { sky, forecast } from './weather.js';
+import { condition, getWeather, getRate } from '../api.js';
 
-export async function runComparison(nameA, nameB) {
-  const errEl = document.getElementById('compareError');
-  const container = document.getElementById('compareResultsContainer');
-  if (!container) return;
-
-  const errA = validateSearch(nameA);
-  const errB = validateSearch(nameB);
-  if (errA || errB) {
-    if (errEl) {
-      errEl.textContent = errA || errB;
-      errEl.classList.remove('hidden');
-    }
-    return;
-  }
-  if (errEl) errEl.classList.add('hidden');
-
-  container.innerHTML = `
-    <div class="card"><div class="card-body" id="compareSlotA"></div></div>
-    <div class="card"><div class="card-body" id="compareSlotB"></div></div>
-  `;
-
-  const slotA = document.getElementById('compareSlotA');
-  const slotB = document.getElementById('compareSlotB');
-  renderLoadingState(slotA, `Loading ${nameA}...`, true);
-  renderLoadingState(slotB, `Loading ${nameB}...`, true);
-
-  const baseCurr = state.defaultCurrency || 'INR';
-
-  const loadOne = async (query, slotEl, key) => {
-    try {
-      const results = await searchCities(query, { count: 1 });
-      if (!results.length) {
-        throw new Error(`No destination found for "${query}".`);
-      }
-      const city = results[0];
-      const weather = await fetchWeather(city.latitude, city.longitude, city.timezone);
-      const localCurr = guessCurrencyByCountry(city.countryCode);
-
-      let rateLabel = `1 ${baseCurr} = 1.00 ${localCurr}`;
-      if (!localCurr) {
-        rateLabel = 'Local currency unavailable';
-      } else if (localCurr !== baseCurr) {
-        try {
-          const conv = await convertCurrency(1, baseCurr, localCurr);
-          rateLabel = `1 ${baseCurr} = ${conv.rate.toFixed(4)} ${localCurr}`;
-        } catch {
-          rateLabel = `${localCurr} (rate unavailable)`;
-        }
-      }
-
-      const data = { city, weather, localCurr, rateLabel };
-      if (!slotEl.isConnected) return;
-      state.compare[key] = data;
-      renderCompareCard(slotEl, data);
-    } catch (err) {
-      renderErrorState(slotEl, err.message || `Could not load ${query}.`, 'compare');
-    }
-  };
-
-  await Promise.allSettled([
-    loadOne(nameA, slotA, 'cityA'),
-    loadOne(nameB, slotB, 'cityB'),
-  ]);
-}
-
-export function renderCompareInitial() {
-  const container = document.getElementById('compareResultsContainer');
-  if (!container) return;
-  if (state.compare.cityA || state.compare.cityB) return;
-
-  renderEmptyState(
-    container,
-    'Ready to compare two cities',
-    'Enter two destinations above (e.g., Paris vs London) and click Compare to view side-by-side weather, rain chance, timezone, and currency.'
+function comparisonPage() {
+  return (
+    heading(
+      'Compare destinations',
+      'Check two cities side by side. Exchange rates use your home currency.'
+    ) +
+    `<div class="comparison">${[0, 1]
+      .map(
+        (i) => `<section class="card">
+      ${searchBox('compare' + i, 'Search city ' + (i + 1))}
+      <div id="city-${i}"></div></section>`
+      )
+      .join('')}</div>`
   );
 }
-
-function renderCompareCard(container, { city, weather, localCurr, rateLabel }) {
-  const info = getWeatherInfo(weather.current.weatherCode);
-  const max7 = Math.max(...weather.daily.map((d) => d.tempMax));
-  const min7 = Math.min(...weather.daily.map((d) => d.tempMin));
-
-  container.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:0.75rem;margin-bottom:1rem;">
-      <div>
-        <h3 style="font-size:1.35rem;">${escapeHtml(city.name)}</h3>
-        <p class="text-muted">${escapeHtml([city.region, city.country].filter(Boolean).join(', '))}</p>
-      </div>
-      <div style="text-align:right;">
-        <span style="font-size:1.8rem;">${info.icon}</span>
-        <div class="weather-temp" style="font-size:1.9rem;">${weather.current.temperature}°C</div>
-      </div>
-    </div>
-
-    <div class="category-row"><span>Condition</span><strong>${escapeHtml(info.label)}</strong></div>
-    <div class="category-row"><span>Rain Probability</span><strong>${weather.current.rainProbability}%</strong></div>
-    <div class="category-row"><span>Humidity</span><strong>${weather.current.humidity}%</strong></div>
-    <div class="category-row"><span>Wind Speed</span><strong>${weather.current.windSpeed} km/h</strong></div>
-    <div class="category-row"><span>7-Day Range</span><strong>${min7}°C – ${max7}°C</strong></div>
-    <div class="category-row"><span>Timezone</span><strong>${escapeHtml(weather.timezone)}</strong></div>
-    <div class="category-row"><span>Local Time</span><strong>${escapeHtml(formatLocalTime(weather.timezone))}</strong></div>
-    <div class="category-row"><span>Coordinates</span><strong>${city.latitude.toFixed(2)}, ${city.longitude.toFixed(2)}</strong></div>
-    <div class="category-row"><span>Currency</span><strong>${escapeHtml(localCurr || 'Unknown')}</strong></div>
-    <div class="category-row"><span>Exchange Rate</span><strong>${escapeHtml(rateLabel)}</strong></div>
-  `;
+function renderComparison(i) {
+  const panel = $('#city-' + i);
+  if (!panel) return;
+  const { city, weather, rate, weatherError, rateError } = state.compare[i];
+  const home = state.db.home;
+  const dest = countryMoney[city.code];
+  const retry = `data-index="${i}"`;
+  let fx = loading('Checking exchange rate…');
+  if (!dest) fx = 'Use the budget converter to choose your currency.';
+  else if (dest === home) fx = 'Local currency matches your home currency (' + home + ').';
+  else if (rateError) fx = failed('Rate unavailable.', 'compare-refresh', retry);
+  else if (rate) fx = `100 ${home} = ${money(rate.rate * 100, dest)} ${dest} · ${shortDate(rate.date)}`;
+  panel.innerHTML = `<button data-action="compare-open" data-index="${i}" class="postcard">${cover(city)}
+    <span>${esc(city.name)}<small>${esc(city.country)}</small></span></button>
+    ${cityFacts(city)}<div class="compare-fx">${fx}</div>
+    ${
+      weather
+        ? `<div class="compare-weather">${sky(weather.code, weather.night)}
+      <strong>${temperature(weather.temp)}${state.db.unit}</strong>
+      <span>${condition(weather.code, weather.night)[0]} · ${weather.days[0].rain ?? '—'}% rain</span></div>
+      <div class="comparison-stats">
+      <span>Humidity <strong>${weather.humidity ?? '—'}%</strong></span>
+      <span>Wind <strong>${weather.wind ?? '—'} km/h</strong></span>
+      <span>7-day range <strong>${temperature(Math.min(...weather.days.map((day) => day.low)))} – ${temperature(Math.max(...weather.days.map((day) => day.high)))}${state.db.unit}</strong></span></div>
+      ${forecast(weather, true)}`
+        : weatherError
+          ? failed('Weather unavailable.', 'compare-refresh', retry)
+          : loading('Checking weather…')
+    }
+    <button class="secondary full" data-action="compare-open" data-index="${i}">View destination</button>`;
 }
+
+function loadComparison(index) {
+  const old = state.compare[index];
+  old.job?.abort();
+  const entry = { city: old.city, job: new AbortController() };
+  state.compare[index] = entry;
+  const from = state.db.home,
+    to = countryMoney[entry.city.code];
+  const signal = entry.job.signal;
+  renderComparison(index);
+  // Run both requests independently. A failed rate must not hide the weather.
+  async function loadPart(key, request) {
+    try {
+      entry[key] = await request;
+    } catch {
+      entry[key + 'Error'] = true;
+    }
+    if (!signal.aborted) renderComparison(index);
+  }
+  const jobs = [loadPart('weather', getWeather(entry.city, signal))];
+  if (to && from !== to) jobs.push(loadPart('rate', getRate(from, to, signal)));
+  return Promise.all(jobs);
+}
+function refreshComparison() {
+  const refresh = $('#refresh');
+  refresh.classList.add('spin');
+  const jobs = [loadComparison(0), loadComparison(1)];
+  state.compareJobs = jobs;
+  return Promise.allSettled(jobs).then(() => {
+    if (state.compareJobs === jobs && state.page === 'compare') refresh.classList.remove('spin');
+  });
+}
+
+export { refreshComparison, loadComparison, comparisonPage, renderComparison };
