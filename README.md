@@ -12,7 +12,7 @@ A plan often lives in several places. A museum time is in a note, a hotel paymen
 
 ## Run locally
 
-There is no package installation, framework, API key or build step. Use a recent browser. Open a terminal in the folder that contains `index.html` and run
+GitHub Pages serves the HTML, CSS, JavaScript modules and assets directly from the main branch. There is no package installation, framework, API key or build step. Use a recent browser. Open a terminal in the folder that contains `index.html` and run
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1
@@ -25,7 +25,7 @@ Each origin has its own storage. A plan created on localhost stays there, separa
 ## Try a complete trip
 
 1. The first visit includes an editable Kyoto example. Select **Day 2** to see its schedule. Open **Budget** to inspect the paid and planned totals.
-2. Search for **Paris** in the header. Select the result in France. The destination view shows the local time, coordinates and weather. A search alone leaves the existing trip untouched.
+2. Search for **Paris** in the header. Select the result in France. The destination view shows the local time, coordinates and weather. A search alone leaves the existing trip untouched. Opening **Itinerary** or **Budget** during a preview lets you start a new trip or return to your saved one.
 3. Choose **Plan this trip**. Name the trip, set the dates and enter a budget such as ₹60,000. Add London as a second destination if desired. Select a matching result before saving.
 4. Add a museum visit from 09:00 to 10:00 for ₹1,250. Try adding a second visit starting at 09:30. The form explains the conflict. Starting at 10:00 is valid.
 5. Click the activity to see notes, get directions, edit or delete it. Click **Planned** to record a payment. Change the cost to ₹1,450 and check that the remaining budget becomes ₹58,550.
@@ -36,7 +36,7 @@ Each origin has its own storage. A plan created on localhost stays there, separa
 
 | Area | Behaviour |
 | --- | --- |
-| Search and navigation | A persistent header and sidebar switch views without full reloads. Search accepts two or more characters and displays a region and country for each match. Press / to focus search, use the up and down keys to move through results, and press Enter to choose. |
+| Search and navigation | A persistent header and sidebar switch views without full reloads. Search accepts two or more characters and displays a region and country for each match. Press / to focus search, use the up and down keys to move through results, and press Enter to choose. Pressing Enter in a blank or one-character field shows a validation message. |
 | Destination | Local time, time zone, coordinates, region and population when supplied. Multiple cities can belong to one trip. Select a city tab to change the weather and currency views. |
 | Weather | Current conditions, temperature, humidity, wind, daily rain probability, sunrise and sunset. Each of seven forecast cards shows a high, low and condition. Each card includes a rain probability. Select a day to see a weather tip. |
 | Currency | Choose a positive amount and two different currencies. The converter displays the result, rate and provider date. Swap the pair or refresh the rate. |
@@ -45,6 +45,10 @@ Each origin has its own storage. A plan created on localhost stays there, separa
 | Saved trips | Open, rename, edit, reschedule, duplicate, export or delete a trip. Moving the start date moves its activities by the same number of days. |
 | Comparison | Look up two places independently. Compare local time, coordinates, conditions, rain, seven-day temperatures and what 100 units of the home currency buy. |
 | Feedback | Invalid forms retain their values. Requests show loading and retry controls. Empty searches, trips and days have explanations. |
+
+### Reading the budget
+
+For the Kyoto sample, ₹43,200 of ₹90,000 is allocated (48%). That includes ₹26,350 already paid (29.28%). The balance after payments is ₹63,650. Once the other ₹16,850 is paid, ₹46,800 will be left. Marking an activity as paid moves its cost from unpaid to paid without counting it twice.
 
 ### Advanced features implemented
 
@@ -85,11 +89,11 @@ An activity's directions link opens Google Maps with its destination when clicke
 
 ### DOM and events
 
-Each screen is derived from `state`. The app renders lists from arrays and updates the matching section of the document. Buttons carry `data-action` values. A parent click listener uses `closest()` to identify the action and the activity ID. Newly created buttons work immediately. User-entered text is escaped before use in templates. Map tiles use `createElement` and `append`.
+Each screen is derived from `state`. The app renders lists from arrays and updates the matching section of the document. Buttons carry `data-action` values. A parent click listener uses `closest()` to identify the action and the activity ID. Newly created buttons work immediately. User-entered text is escaped before use in templates. Map tiles use `createElement` and `append`. The dialog updates `state.modalOpen` when shown or closed, including when Escape is pressed. This keeps the search shortcut inactive inside forms.
 
 ### Asynchronous JavaScript
 
-`getJSON()` awaits `fetch()`, checks `response.ok`, reads JSON and clears a nine-second timeout in `finally`. Weather and conversion can finish in either order. Both city lookups start together. Each comparison column keeps its own results and errors. Promise.allSettled lets the refresh control stop once both cities have finished. A cancelled search never replaces the current results. Failures can be retried independently.
+`getJSON()` awaits `fetch()`, checks `response.ok`, reads JSON and clears a nine-second timeout in `finally`. Weather and conversion can finish in either order. Both city lookups start together. Each comparison column keeps its own results and errors. The comparison uses `Promise.allSettled` for the two cities. Each API call increments `state.pendingRequests` and decrements it in `finally`, including on errors and cancellations. The header stays busy until the count reaches zero. A cancelled search never replaces the current results. Failures can be retried independently.
 
 ### Storage and validation
 
@@ -127,7 +131,6 @@ Browser checks include a Paris–London trip, an overlapping activity, a confirm
 - Each trip uses a single accounting currency. Remove or move activities before removing their city. Currency choices cover a selection of Frankfurter pairs. Rates are dated reference rates and may differ from a card provider's rate.
 - Activities must start and end on the same calendar day. Overlap checks compare local clock times as entered, including when a trip has several time zones.
 - Storage is local to the browser. Clearing site data removes the saved plans. JSON export is one-way.
-- The live website uses a compressed browser build. This repository contains the readable source files and tests.
 
 ## Future improvements
 
