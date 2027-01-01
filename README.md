@@ -1,114 +1,138 @@
-# TripWise — Smart Travel Planner
+# TripWise
 
-[Open TripWise](https://devtanishqx.github.io/TripWise/) · [Source code](https://github.com/DevTanishqX/TripWise) · [Project brief](./project.md)
+[Open the travel planner](https://devtanishqx.github.io/TripWise/) · [GitHub repository](https://github.com/DevTanishqX/TripWise) · [Original capstone brief](https://github.com/harshscaler/webdev101-group-c/blob/main/class-28_async_await_and_project/project.md)
 
-## Problem statement
+TripWise is a single-page travel planner built with HTML, CSS and vanilla JavaScript. A traveller can look up a place, compare the next seven days of weather, convert a budget, and organise each day of a trip.
 
-A traveller planning a few days in another country needs to answer three questions. What will the weather be like? How much can I spend in the local currency? Will the activities fit into the time and money I have? Checking a forecast, a currency converter and a separate list of plans makes it easy to miss a clash or count an expense twice.
+## The problem
 
-TripWise puts those decisions on one page. It uses HTML, CSS and vanilla JavaScript modules. The APIs supply current information. The browser keeps the trips you create.
+A plan often lives in several places. A museum time is in a note, a hotel payment is in a spreadsheet, and the forecast is in another tab. When the museum visit moves to a different day, both the schedule and that day's cost change. TripWise stores the cost with the activity, so editing one record updates both views.
 
-## Try a trip
-
-1. Search for **Paris** and select **Paris, France**. Check the local time, current weather and seven-day forecast.
-2. Choose **New Trip**. Pick five days, enter a budget of ₹85,000 and save. You can also start from **Saved Trips** and search inside the trip form.
-3. In **Itinerary**, add a museum visit for ₹2,450 and lunch for ₹1,650 on the same day. The day total should be ₹4,100. Try a free walk and check that the total stays the same.
-4. Set lunch to start before the visit ends. Check the overlap warning, then edit the time. Use the date and category filters to find one activity.
-5. Compare Paris with London. Return to **Saved Trips**, open the Paris trip and refresh. The itinerary and budget should still be there.
-
-## Screenshots
-
-The examples use a sample Paris itinerary. Weather and exchange rates reflect the time the screenshots were taken.
-
-### Dashboard, forecast and budget
-
-![Paris dashboard with a seven-day forecast, INR to EUR conversion and expenses by category](dashboard.png)
-
-### Day-wise itinerary
-
-![Five activities with time slots, locations, filters and daily totals](itinerary.png)
-
-### Phone layout
-
-<img src="phone.png" alt="Phone view with a full-width city search, stacked weather card and bottom navigation" width="320">
-
-## Completed features
-
-- Search by city, distinguish places with the same name, and view the region, country, coordinates, population and timezone.
-- Check weather conditions, wind, humidity, rain probability, sunrise, sunset, local time and the next seven days. Refresh weather and rates from the header.
-- Convert an amount, swap the currencies and check the rate and its date. Opening a trip uses its own budget and currency.
-- Create, rename, edit, reopen and delete trips. Each trip has a destination, dates, notes and a budget.
-- Add, edit and remove activities. Group them by date, sort by start time and filter by category or date.
-- Track estimated spending by day and category, daily average, remaining budget, percentage used and overspending.
-- Keep saved trips, favourites, the last active trip, theme and preferred currency across refreshes.
-
-## Advanced features
-
-- Compare two destinations side by side. Each city has its own loading and error state.
-- Wait 350 ms after typing stops before searching. Cancel superseded requests.
-- Flag overlapping activities on the same day and show the activity names.
-- Save favourite cities, switch themes and duplicate a trip with independent activity IDs.
-- Print the itinerary or export trips and favourites as JSON from Settings.
-
-## APIs and data credits
-
-| Service | What TripWise uses |
-| --- | --- |
-| [Open-Meteo Geocoding](https://open-meteo.com/en/docs/geocoding-api) | City matches, coordinates, timezone and population from [GeoNames](https://www.geonames.org/) |
-| [Open-Meteo Weather](https://open-meteo.com/en/docs) | Current conditions and seven daily forecasts |
-| [Frankfurter](https://frankfurter.dev/) | The most recent reference rate for a currency pair, including INR to AED |
-
-Weather and location data are credited to [Open-Meteo](https://open-meteo.com/) and GeoNames under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The interface rounds temperatures and coordinates and translates weather codes into labels and icons.
-
-## How the code works
-
-### DOM manipulation and events
-
-[app.js](js/app.js) switches the visible section by changing CSS classes. Search results and activities are created after the page loads. Each button carries a record ID in a `data-*` attribute. A shared click listener uses `closest()` to find the button even if someone clicks an icon inside it. This is event delegation.
-
-For example, saving an activity updates the active trip in [itinerary.js](js/features/itinerary.js). The change notifies the listener in [app.js](js/app.js), which redraws the itinerary, saved trips and [budget summary](js/features/budget.js). The budget is recalculated from all activities, so changing a filter only changes the visible list. User-entered text is escaped before it goes into an HTML template.
-
-### Asynchronous JavaScript
-
-[api.js](js/api.js) uses `fetch`, checks `response.ok` and reads the JSON with `async/await`. Selecting a city starts weather and currency requests independently. Each uses an `AbortController` to stop older requests. If you switch from Paris to London while Paris is still loading, the older response cannot replace London's information. [compare.js](js/features/compare.js) uses `Promise.allSettled` so one failed lookup leaves the other city visible.
-
-### LocalStorage
-
-[storage.js](js/storage.js) converts the saved data to JSON under `tripwise_app_data_v1`. On reload, it parses and checks the records, skips damaged entries and restores a valid active trip. It fetches fresh weather and exchange rates when the trip opens. Saving an activity updates the same trip instead of creating a second copy.
-
-### Validation and errors
-
-[validation.js](js/validation.js) checks names, dates, amounts, currencies and activity times. A trip needs a selected city and positive budget. A free activity is valid. Activity dates must stay within the trip. A time clash produces a warning so the traveller can decide whether to keep it.
-
-The forms keep entered values when validation fails. Searches show a prompt, a loading message, results, or a useful empty state. Failed lookups offer a retry. The header, trip form and search page keep separate requests so retrying one does not clear the others.
-
-### Responsive behaviour
-
-[styles.css](css/styles.css) uses Grid and Flexbox. At 1,024 px and below the dashboard and comparison cards stack. At 768 px and below the search moves onto its own row, the sidebar becomes a menu, and bottom navigation appears. Forecast cards scroll horizontally. Dialogs scroll internally so the save and cancel controls remain reachable.
+![TripWise dashboard](dashboard.png)
 
 ## Run locally
 
-From the repository folder, run one of the following commands.
+There is no package installation, framework, API key or build step. Use a recent browser. Open a terminal in the folder that contains `index.html` and run
 
 ```sh
-python3 -m http.server 8000
+python3 -m http.server 8000 --bind 127.0.0.1
 ```
 
-Or use Node.js.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). Stop the server with Control+C. VS Code Live Server also works. Use a local HTTP server so the browser can load the JavaScript modules.
+
+Each origin has its own storage. A plan created on localhost stays there, separately from the live website.
+
+## Try a complete trip
+
+1. The first visit includes an editable Kyoto example. Select **Day 2** to see its schedule. Open **Budget** to inspect the paid and planned totals.
+2. Search for **Paris** in the header. Select the result in France. The destination view shows the local time, coordinates and weather. A search alone leaves the existing trip untouched.
+3. Choose **Plan this trip**. Name the trip, set the dates and enter a budget such as ₹60,000. Add London as a second destination if desired. Select a matching result before saving.
+4. Add a museum visit from 09:00 to 10:00 for ₹1,250. Try adding a second visit starting at 09:30. The form explains the conflict. Starting at 10:00 is valid.
+5. Click the activity to see notes, get directions, edit or delete it. Click **Planned** to record a payment. Change the cost to ₹1,450 and check that the remaining budget becomes ₹58,550.
+6. Open **Saved trips**, duplicate the trip and change the copy. Refresh the page to check that both versions remain independent.
+7. In **Itinerary**, use the print icon to print or save as PDF. Use the download icon for the complete JSON record.
+
+## Features
+
+| Area | Behaviour |
+| --- | --- |
+| Search and navigation | A persistent header and sidebar switch views without full reloads. Search accepts two or more characters and displays a region and country for each match. Press / to focus search, use the up and down keys to move through results, and press Enter to choose. |
+| Destination | Local time, time zone, coordinates, region and population when supplied. Multiple cities can belong to one trip. Select a city tab to change the weather and currency views. |
+| Weather | Current conditions, temperature, humidity, wind, daily rain probability, sunrise and sunset. Each of seven forecast cards shows a high, low and condition. Each card includes a rain probability. Select a day to see a weather tip. |
+| Currency | Choose a positive amount and two different currencies. The converter displays the result, rate and provider date. Swap the pair or refresh the rate. |
+| Activities | Create, view, edit or delete a timed activity with location, category, destination, cost, notes and payment status. Filter by date or category, sort by start time, or choose a custom order. |
+| Budget | Daily totals, cost by category, paid and unpaid amounts, balance after payments, projected remaining funds, average cost per trip day and a percentage ring. Select any dashboard category to see its activities across all days. Over-budget plans show the excess. |
+| Saved trips | Open, rename, edit, reschedule, duplicate, export or delete a trip. Moving the start date moves its activities by the same number of days. |
+| Comparison | Look up two places independently. Compare local time, coordinates, conditions, rain, seven-day temperatures and what 100 units of the home currency buy. |
+| Feedback | Invalid forms retain their values. Requests show loading and retry controls. Empty searches, trips and days have explanations. |
+
+### Advanced features implemented
+
+- Debounced search waits 320 ms. Cancelling older requests prevents slow responses from replacing newer ones.
+- Overlap detection checks the other activities on the same day.
+- Multiple destinations per trip and two-city comparison.
+- Favourites, light and dark themes, and duplication of an entire trip.
+- JSON export and a print layout that includes every trip day with activities, even if the screen is filtered.
+- Category charts, paid versus planned expenses and simple weather-based suggestions.
+- Drag and drop within a day. Choose **Custom order** with **All categories** selected. Move buttons provide a keyboard and touch alternative. Times stay unchanged.
+- A zoomable OpenStreetMap tile view and a directions link for each activity.
+
+## Data sources
+
+| Service | What goes out | What comes back |
+| --- | --- | --- |
+| [Open-Meteo geocoding](https://open-meteo.com/en/docs/geocoding-api) | City query | Matching places, coordinates and time zones from GeoNames |
+| [Open-Meteo forecast](https://open-meteo.com/en/docs) | Latitude, longitude and requested fields | Current weather and seven daily records |
+| [Frankfurter v2](https://frankfurter.dev/) | Source and target currency codes | Exchange rate and reference date |
+| [OpenStreetMap](https://www.openstreetmap.org/copyright) | Map tile coordinates and zoom level | Raster tiles with on-map attribution |
+
+An activity's directions link opens Google Maps with its destination when clicked. The app has no account system or server-side trip database. The converter multiplies the amount locally. Trip notes and the expense ledger stay in the browser.
+
+## How the code works
+
+| File | Purpose |
+| --- | --- |
+| [index.html](index.html) | Page structure, navigation, dialog and live notifications. |
+| [css/styles.css](css/styles.css) | Layout, theme colours, phone navigation and print styles. |
+| [js/app.js](js/app.js) | Entry point, event listeners and startup. |
+| [js/state.js](js/state.js) and [js/navigation.js](js/navigation.js) | Track the current trip, change screens, save edits and refresh a destination. |
+| [js/storage.js](js/storage.js) | Load and validate saved plans and migrate the previous data format. |
+| [js/utils.js](js/utils.js) and [js/validation.js](js/validation.js) | Calculate costs, work with dates, check forms and detect scheduling conflicts. |
+| [js/api.js](js/api.js) | Fetch weather, geocoding and exchange rates. |
+| [js/forms.js](js/forms.js) | Create and edit trips and activities. |
+| [js/features](js/features) | Search, weather, currency, budget, comparison, trips and itinerary. |
+| [js/ui](js/ui) | Reusable controls, feedback, map tiles and page layouts. |
+
+### DOM and events
+
+Each screen is derived from `state`. The app renders lists from arrays and updates the matching section of the document. Buttons carry `data-action` values. A parent click listener uses `closest()` to identify the action and the activity ID. Newly created buttons work immediately. User-entered text is escaped before use in templates. Map tiles use `createElement` and `append`.
+
+### Asynchronous JavaScript
+
+`getJSON()` awaits `fetch()`, checks `response.ok`, reads JSON and clears a nine-second timeout in `finally`. Weather and conversion can finish in either order. Both city lookups start together. Each comparison column keeps its own results and errors. Promise.allSettled lets the refresh control stop once both cities have finished. A cancelled search never replaces the current results. Failures can be retried independently.
+
+### Storage and validation
+
+`localStorage` holds one JSON object under `tripwise.v1`. It includes saved trips, their activities and destinations, favourites, the active trip ID, theme, temperature unit and home currency. Fresh API responses are kept in memory. The app validates restored data before drawing cards. The app attempts to keep a recovery copy and load any valid trips if saved data is damaged.
+
+On the first visit from the previous GitHub Pages app, TripWise reads `tripwise_app_data_v1` on the same browser and origin. Existing costs start as planned. The previous records remain available for download in Settings. Invalid records are skipped with a warning, and previous scheduling conflicts are flagged for review. The new format takes precedence on later visits.
+
+Trip names, destinations, dates and positive budgets are required. Activities need a title, location, valid date, positive duration and non-negative cost. Two time intervals conflict when the new start precedes the existing end and the new end follows the existing start. Edits skip the record being edited.
+
+### Responsive layout
+
+Desktop uses a sidebar and two-column dashboard. On smaller screens, navigation moves into a bottom bar and a menu, cards stack and forecast rows scroll horizontally. The activity dialog scrolls independently on short screens.
+
+## Screenshots
+
+The dashboard above and these views show the included Kyoto sample. Live readings and dates change over time.
+
+[Phone layout](phone.png) · [Day-wise itinerary](itinerary.png)
+
+![Itinerary and budget](itinerary.png)
+
+## Testing
+
+Run the optional tests with a recent Node.js version. They use built-in Node modules and mocked API responses.
 
 ```sh
-npx serve . -l 8000
+node --test tripwise.test.js
 ```
 
-Open [localhost on port 8000](http://localhost:8000/). Use an HTTP server because the app imports JavaScript modules. No build step or API key is required.
+Browser checks include a Paris–London trip, an overlapping activity, a confirmed payment, editing costs, reloading, filtering, duplicate and delete actions, and mobile navigation. To check network errors, set the browser's Network panel to Offline after loading the page. Refresh the weather, restore the connection and choose Retry.
 
-## Known limitations
+## Limitations and next steps
 
-- A trip uses one main destination. Activities can have different locations. Comparison uses the first city match for each name.
-- The forecast starts today, even if the trip is months away. Exchange rates are reference rates and can differ from card or cash rates.
-- The converter supports a selection of currencies. If a country has no currency mapping, choose a supported currency manually. Enter all activity costs in the trip currency.
-- Trips stay in this browser on this device. Clearing site data removes them. The JSON export is a backup for reference. The app cannot yet import it.
+- Forecasts cover the next seven days, regardless of booked dates. Only the Kyoto sample has a labelled example forecast if the weather service fails. A short built-in city list supports offline search suggestions.
+- Each trip uses a single accounting currency. Remove or move activities before removing their city. Currency choices cover a selection of Frankfurter pairs. Rates are dated reference rates and may differ from a card provider's rate.
+- Activities must start and end on the same calendar day. Overlap checks compare local clock times as entered, including when a trip has several time zones.
+- Storage is local to the browser. Clearing site data removes the saved plans. JSON export is one-way.
+- The live website uses a compressed browser build. This repository contains the readable source files and tests.
 
 ## Future improvements
 
-Add multi-city stops within one itinerary, import a validated JSON backup, and show forecast details alongside activities that fall within the forecast window.
+Add validated backup imports, overnight transfers and a route view that connects daily activities.
+
+## Credits
+
+Weather data by [Open-Meteo](https://open-meteo.com/) and place data by [GeoNames](https://www.geonames.org/). Exchange rates by [Frankfurter](https://frankfurter.dev/). Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). The project includes [Lucide icon licensing](assets/icon-license.txt) and the [DM Sans font licence](assets/font-license.txt). Destination artwork was generated for this project. Unillustrated places use a generic airplane view.
