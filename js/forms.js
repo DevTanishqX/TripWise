@@ -20,12 +20,17 @@ import { sky } from './features/weather.js';
 import { condition, suggestion } from './api.js';
 
 const dialog = $('#dialog');
+dialog.addEventListener('close', () => {
+  // Another dialog may have opened before this close event was delivered.
+  state.modalOpen = dialog.open;
+});
 function showDialog(title, html) {
   hideSearches();
   if (dialog.open) dialog.close();
   dialog.innerHTML = `<div class="card-title dialog-title"><h2 id="dialog-title">${esc(title)}</h2>
     ${button('close', 'Close', 'X')}</div>${html}`;
   dialog.showModal();
+  state.modalOpen = true;
   dialog.scrollTop = 0;
 }
 function field(label, name, value = '', type = 'text', attrs = '') {
@@ -45,13 +50,26 @@ function formError(message) {
   box.textContent = message;
   box.scrollIntoView({ block: 'nearest' });
 }
-function openTripForm(t) {
+export function choosePlan(page) {
+  const saved = state.db.trips.find((trip) => trip.id === state.db.activeId);
+  if (!saved) return openTripForm(null, page);
+  showDialog(
+    'Plan a trip to ' + state.preview.name + '?',
+    `<div class="stack">
+      <p>You’re previewing a destination. Create a separate trip or open your saved ${page}.</p>
+      <button class="primary" data-action="new" data-target="${page}">Plan this trip</button>
+      <button class="secondary" data-action="resume" data-target="${page}">Return to ${esc(saved.name)}</button>
+    </div>`
+  );
+}
+
+function openTripForm(t, page = 'dashboard') {
   const today = new Date().toLocaleDateString('sv-SE');
   state.draftStops = t ? [...t.places] : state.preview ? [state.preview] : [];
   const currency = t?.currency || state.db.home;
   showDialog(
     t ? 'Edit trip' : 'New trip',
-    `<form id="trip-form" data-trip="${t?.id || ''}" novalidate>
+    `<form id="trip-form" data-target="${page}" data-trip="${t?.id || ''}" novalidate>
     ${field('Trip name', 'name', t?.name, 'text', 'autofocus placeholder="e.g. Spring break" maxlength="100" required')}
     <div class="field-group"><span>Destinations</span><div id="stops"></div>
     ${searchBox('trip-search', 'Find a city to add')}</div>
@@ -118,7 +136,7 @@ function saveTrip(form) {
   if (t) state.db.trips[state.db.trips.indexOf(t)] = trip;
   else state.db.trips.unshift(trip);
   dialog.close();
-  const stored = openTrip(trip.id);
+  const stored = openTrip(trip.id, form.dataset.target);
   if (stored) notify(t ? 'Changes saved' : 'Trip created');
 }
 

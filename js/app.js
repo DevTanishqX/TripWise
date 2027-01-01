@@ -1,6 +1,7 @@
 import { hideSearches, startSearch } from './features/search.js';
 import {
   dialog,
+  choosePlan,
   openTripForm,
   confirmDelete,
   budgetForm,
@@ -50,6 +51,14 @@ import { notify } from './ui/notice.js';
 import { drawMap, mapView } from './ui/map.js';
 import { cityFacts, renderHeader } from './ui/layout.js';
 import { validCost } from './validation.js';
+import { requestEvents } from './api.js';
+
+requestEvents.addEventListener('change', () => {
+  const busy = state.pendingRequests > 0;
+  const refresh = $('#refresh');
+  refresh.classList.toggle('spin', busy);
+  refresh.setAttribute('aria-busy', String(busy));
+});
 
 // Event delegation lets new cards work immediately after a list is redrawn.
 document.addEventListener('click', (event) => {
@@ -67,12 +76,10 @@ document.addEventListener('click', (event) => {
   const btn = event.target.closest('button');
   if (!btn) return;
   const data = btn.dataset;
-  // Entering the plan from Explore returns to the saved trip.
   if (data.page) {
-    if (state.preview && db.activeId && ['itinerary', 'budget'].includes(data.page)) {
-      state.preview = null;
-      resetView();
-      loadDestination();
+    if (state.preview && ['itinerary', 'budget'].includes(data.page)) {
+      closeMenu();
+      return choosePlan(data.page);
     }
     return navigate(data.page);
   }
@@ -99,7 +106,11 @@ document.addEventListener('click', (event) => {
       update();
       break;
     case 'new':
-      openTripForm(null);
+      openTripForm(null, data.target);
+      break;
+    case 'resume':
+      dialog.close();
+      openTrip(db.activeId, data.target);
       break;
     case 'remove-stop':
       state.draftStops.splice(i, 1);
@@ -314,7 +325,7 @@ document.addEventListener('focusin', (event) => {
 });
 document.addEventListener('keydown', (event) => {
   const el = event.target;
-  if (event.key === '/' && !dialog.open && !el.matches('input,textarea,select')) {
+  if (event.key === '/' && !state.modalOpen && !el.matches('input,textarea,select')) {
     event.preventDefault();
     $('#global').focus();
   }
@@ -330,7 +341,7 @@ document.addEventListener('keydown', (event) => {
     }
     if (event.key === 'Enter' && el === input) {
       event.preventDefault();
-      if (rows.length && !list.hidden) rows[0].click();
+      if (input.value.trim().length >= 2 && rows.length && !list.hidden) rows[0].click();
       else startSearch(input, true);
     }
     if (['ArrowDown', 'ArrowUp'].includes(event.key) && !list.hidden && rows.length) {
