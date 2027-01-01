@@ -1,81 +1,41 @@
-// Central Application State Store
-const initialState = {
-  currentView: 'dashboard',
-  theme: 'light',
-  defaultCurrency: 'INR',
-  selectedDestination: null,
-  openModal: null,
-  tripDestination: null,
+import { loadTrips } from './storage.js';
+import { cities, cityKey } from './utils.js';
+
+// Saved trips are separate from temporary views and requests.
+const { db, storageWarning, unreadable } = loadTrips();
+const state = {
+  db,
+  page: 'dashboard',
+  preview: null,
+  stop: 0,
+  day: '',
+  category: '',
+  sort: 'time',
+  forecast: 0,
   weather: null,
-  currency: {
-    amount: 50000,
-    from: 'INR',
-    to: 'EUR',
-    result: null,
-  },
-  compare: {
-    cityA: null,
-    cityB: null,
-    loadingA: false,
-    loadingB: false,
-    errorA: null,
-    errorB: null,
-  },
-  trips: [],
-  activeTripId: null,
-  favourites: [],
-  filters: {
-    date: 'all',
-    category: 'all',
-  },
-  loading: {
-    search: false,
-    weather: false,
-    currency: false,
-  },
-  errors: {
-    search: null,
-    weather: null,
-    currency: null,
-  },
+  weatherError: false,
+  fx: {},
+  searches: {},
+  compare: [{ city: cities[0] }, { city: cities[1] }],
+  draftStops: [],
 };
-
-export const state = structuredClone(initialState);
-
-const listeners = new Set();
-
-export function subscribe(fn) {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
+function activeTrip() {
+  if (state.preview) return null;
+  return state.db.trips.find((t) => t.id === state.db.activeId);
+}
+function place() {
+  return state.preview || activeTrip()?.places[state.stop];
+}
+function isFavourite(city) {
+  return state.db.favourites.some((c) => cityKey(c) === cityKey(city));
 }
 
-export function notify(slice = 'all') {
-  listeners.forEach((fn) => fn(state, slice));
+function resetView() {
+  state.stop = 0;
+  state.day = activeTrip()?.start || '';
+  state.category = '';
+  state.sort = 'time';
+  state.forecast = 0;
 }
 
-export function getActiveTrip() {
-  return state.trips.find((t) => t.id === state.activeTripId) || null;
-}
-
-export function setState(patch, slice = 'all') {
-  Object.assign(state, patch);
-  notify(slice);
-}
-
-export function setLoading(key, isLoading) {
-  state.loading[key] = isLoading;
-  notify('loading');
-}
-
-export function setError(key, message) {
-  state.errors[key] = message;
-  notify(`error:${key}`);
-}
-
-export function resetState() {
-  const fresh = structuredClone(initialState);
-  Object.keys(state).forEach((k) => {
-    state[k] = fresh[k];
-  });
-  notify('all');
-}
+export { state, db, resetView, place, activeTrip, isFavourite, unreadable, storageWarning };

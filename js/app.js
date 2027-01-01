@@ -1,480 +1,369 @@
-// TripWise — Main Application Entry Point
-import { state, subscribe, getActiveTrip, resetState, notify } from './state.js';
-import { loadPersistedData, savePersistedData, clearPersistedData } from './storage.js';
-import { showToast, setGlobalLoading, closeModal } from './ui/states.js';
+import { hideSearches, startSearch } from './features/search.js';
 import {
-  runCitySearch,
-  debouncedDropdownSearch,
-  debouncedTripSearch,
-  retrySearch,
-  clearSearchDropdown,
-  findCityById,
+  dialog,
+  openTripForm,
+  confirmDelete,
+  budgetForm,
+  openActivityForm,
+  activityDetails,
+  weatherDetails,
+  showDialog,
+  saveTrip,
+  saveActivity,
+  removeData,
+  readAmount,
+  formError,
+  previewOverlap,
+} from './forms.js';
+import {
+  state,
+  db,
+  resetView,
+  place,
+  activeTrip,
   isFavourite,
-  renderFavourites,
-} from './features/search.js';
-import { loadWeatherForDestination, renderWeatherSection } from './features/weather.js';
+  unreadable,
+  storageWarning,
+} from './state.js';
 import {
-  populateCurrencySelects,
-  runCurrencyConversion,
-  setDestinationCurrency,
-  clearConversion,
-  renderCurrencyResult,
-  swapCurrencies,
-} from './features/currency.js';
-import { runComparison, renderCompareInitial } from './features/compare.js';
-import {
-  openTripModal,
-  setTripDestination,
-  handleTripFormSubmit,
-  duplicateTrip,
-  deleteTrip,
-  renderSavedTrips,
-} from './features/trips.js';
-import {
-  openActivityModal,
-  previewActivityOverlap,
-  handleActivityFormSubmit,
-  deleteActivity,
-  renderItineraryView,
-  renderUpcomingItinerary,
-} from './features/itinerary.js';
-import { renderBudgetSummary } from './features/budget.js';
+  loadDestination,
+  navigate,
+  closeMenu,
+  update,
+  showStops,
+  openTrip,
+  moveItem,
+  persist,
+  previewCity,
+  chooseCity,
+} from './navigation.js';
+import { $, icon, localTime } from './ui/states.js';
+import { duplicateTrip, exampleTrip, cityKey, cities } from './utils.js';
+import { exportTrips } from './features/trips.js';
+import { previousBackup } from './storage.js';
+import { printItinerary } from './features/itinerary.js';
+import { render } from './ui/pages.js';
+import { renderWeather, refreshWeather } from './features/weather.js';
+import { refreshComparison, loadComparison } from './features/compare.js';
+import { convert, readConverter } from './features/currency.js';
+import { notify } from './ui/notice.js';
+import { drawMap, mapView } from './ui/map.js';
+import { cityFacts, renderHeader } from './ui/layout.js';
+import { validCost } from './validation.js';
 
-function applyTheme(theme) {
-  state.theme = theme === 'dark' ? 'dark' : 'light';
-  document.documentElement.setAttribute('data-theme', state.theme);
-}
-
-function toggleTheme() {
-  applyTheme(state.theme === 'dark' ? 'light' : 'dark');
-  savePersistedData(state);
-  showToast(`Switched to ${state.theme} mode`, 'info');
-}
-
-function switchView(viewName) {
-  state.currentView = viewName;
-  document.querySelectorAll('.view').forEach((v) => {
-    v.classList.toggle('active', v.dataset.view === viewName);
-  });
-  document.querySelectorAll('[data-nav]').forEach((el) => {
-    el.classList.toggle('active', el.dataset.nav === viewName);
-  });
-  closeMobileSidebar();
-}
-
-function closeMobileSidebar() {
-  document.getElementById('sidebar')?.classList.remove('open');
-  document.getElementById('sidebarBackdrop')?.classList.add('hidden');
-  document.getElementById('mobileMenuBtn')?.setAttribute('aria-expanded', 'false');
-}
-
-function updateHeaderDestination() {
-  const badge = document.getElementById('activeDestinationBadge');
-  const nameEl = document.getElementById('activeDestinationName');
-  const titleEl = document.getElementById('dashboardTitle');
-  const subtitleEl = document.getElementById('dashboardSubtitle');
-  const favBtn = document.getElementById('dashboardFavBtn');
-  const dest = state.selectedDestination;
-  const trip = getActiveTrip();
-  const canAdd = trip && (!dest || trip.destination?.id === dest.id);
-  document.querySelector('#dashboardNewActivityBtn span').textContent = canAdd ? '+ Add Activity' : '+ New Trip';
-  document.getElementById('editBudgetBtn').textContent = trip ? 'Edit Trip' : 'New Trip';
-
-  if (!dest) {
-    badge?.classList.add('hidden');
-    if (titleEl) titleEl.textContent = 'TripWise Dashboard';
-    if (subtitleEl) subtitleEl.textContent = 'Search for a city to inspect live weather, timezone, currency rates, and plan your trip.';
-    if (favBtn) {
-      favBtn.disabled = true;
-      favBtn.querySelector('span').textContent = 'Save Favourite';
-    }
-    return;
+// Event delegation lets new cards work immediately after a list is redrawn.
+document.addEventListener('click', (event) => {
+  if (!event.target.closest('.searchbox')) hideSearches();
+  if (event.target === dialog) {
+    const rect = dialog.getBoundingClientRect();
+    if (
+      event.clientX < rect.left ||
+      event.clientX > rect.right ||
+      event.clientY < rect.top ||
+      event.clientY > rect.bottom
+    )
+      dialog.close();
   }
-
-  badge?.classList.remove('hidden');
-  if (nameEl) nameEl.textContent = `${dest.name}, ${dest.countryCode || dest.country}`;
-  if (titleEl) titleEl.textContent = `${dest.name}, ${dest.country}`;
-  if (subtitleEl) subtitleEl.textContent = `Local time, current weather and a seven-day forecast for ${dest.name}.`;
-  if (favBtn) {
-    favBtn.disabled = false;
-    favBtn.querySelector('span').textContent = isFavourite(dest.id) ? '★ Favourited' : '☆ Save Favourite';
+  const btn = event.target.closest('button');
+  if (!btn) return;
+  const data = btn.dataset;
+  // Entering the plan from Explore returns to the saved trip.
+  if (data.page) {
+    if (state.preview && db.activeId && ['itinerary', 'budget'].includes(data.page)) {
+      state.preview = null;
+      resetView();
+      loadDestination();
+    }
+    return navigate(data.page);
   }
-}
-
-function selectDestination(city, showDashboard = true) {
-  state.selectedDestination = city;
-  clearSearchDropdown();
-  document.getElementById('headerSearchInput').value = '';
-  updateHeaderDestination();
-  if (showDashboard) switchView('dashboard');
-
-  // The two cards load independently and each handles its own retry.
-  loadWeatherForDestination(city);
-  setDestinationCurrency(city, getActiveTrip());
-}
-
-function syncActiveTrip() {
-  state.filters = { date: 'all', category: 'all' };
-  document.getElementById('filterCategory').value = 'all';
-  const trip = getActiveTrip();
-  selectDestination(trip?.destination || null, false);
-}
-
-function toggleFavourite(city) {
-  if (!city) return;
-  const idx = state.favourites.findIndex((f) => f.id === String(city.id));
-  if (idx !== -1) {
-    state.favourites.splice(idx, 1);
-    showToast(`Removed ${city.name} from favourites`, 'info');
-  } else {
-    state.favourites.unshift(city);
-    showToast(`Saved ${city.name} to favourites`, 'success');
-  }
-  savePersistedData(state);
-  updateHeaderDestination();
-  renderFavourites();
-}
-
-function renderAll() {
-  updateHeaderDestination();
-  renderWeatherSection();
-  renderCurrencyResult();
-  renderBudgetSummary();
-  renderUpcomingItinerary();
-  renderSavedTrips();
-  renderItineraryView();
-  renderFavourites();
-  renderCompareInitial();
-}
-
-function bindEvents() {
-  // Navigation & mobile sidebar
-  document.addEventListener('click', (e) => {
-    if (!e.target.closest('.header-search-wrap')) clearSearchDropdown();
-    const navBtn = e.target.closest('[data-nav]');
-    if (navBtn) {
-      e.preventDefault();
-      switchView(navBtn.dataset.nav);
-      return;
-    }
-
-    const closeModalBtn = e.target.closest('[data-close-modal]');
-    if (closeModalBtn) {
-      clearSearchDropdown('trip');
-      closeModal();
-      return;
-    }
-
-    // Retry handlers
-    const retryBtn = e.target.closest('[data-retry]');
-    if (retryBtn) {
-      const target = retryBtn.dataset.retry;
-      if (target === 'weather' && state.selectedDestination) loadWeatherForDestination(state.selectedDestination);
-      if (target === 'currency') runCurrencyConversion();
-      if (target === 'search') retrySearch(retryBtn);
-      if (target === 'compare') {
-        runComparison(
-          document.getElementById('compareCityA').value,
-          document.getElementById('compareCityB').value
-        );
+  const i = Number(data.index);
+  const city = place();
+  const tripId = btn.closest('[data-trip]')?.dataset.trip;
+  const trip = tripId ? db.trips.find((t) => t.id === tripId) : activeTrip();
+  const itemId = btn.closest('[data-id]')?.dataset.id;
+  const item = trip?.items.find((a) => a.id === itemId);
+  switch (data.action) {
+    case 'menu':
+      document.body.classList.add('menu-open');
+      $('#shade').hidden = false;
+      break;
+    case 'close-menu':
+      closeMenu();
+      break;
+    case 'close':
+      dialog.close();
+      break;
+    case 'theme':
+      db.theme = db.theme === 'dark' ? 'light' : 'dark';
+      $('#theme').innerHTML = icon(db.theme === 'dark' ? 'Sun' : 'Moon');
+      update();
+      break;
+    case 'new':
+      openTripForm(null);
+      break;
+    case 'remove-stop':
+      state.draftStops.splice(i, 1);
+      showStops();
+      break;
+    case 'open-trip':
+      openTrip(trip.id);
+      break;
+    case 'edit-trip':
+      openTripForm(trip);
+      break;
+    case 'delete-trip':
+      confirmDelete(trip, 'trip');
+      break;
+    case 'duplicate':
+      db.trips.unshift(duplicateTrip(trip));
+      update('A separate copy has been saved');
+      break;
+    case 'export':
+      exportTrips(trip, 'tripwise-' + trip.name.replace(/[^\w-]/g, '-'));
+      break;
+    case 'old-data':
+      exportTrips(previousBackup(), 'tripwise-previous-site');
+      break;
+    case 'budget-category':
+      state.day = '';
+      state.category = data.category;
+      navigate('itinerary');
+      break;
+    case 'export-all':
+      exportTrips(db, 'tripwise-all');
+      break;
+    case 'print':
+      printItinerary();
+      break;
+    case 'example': {
+      let example = db.trips.find((t) => t.sample);
+      if (!example) {
+        example = exampleTrip();
+        db.trips.unshift(example);
       }
-      return;
+      openTrip(example.id);
+      break;
     }
-
-    // Select city from search results or favourites
-    const cityBtn = e.target.closest('[data-select-city]');
-    if (cityBtn) {
-      const city = findCityById(cityBtn.dataset.selectCity);
-      if (!city) return;
-      if (cityBtn.closest('#tripSearchResults')) {
-        setTripDestination(city);
-        document.getElementById('tripDestination').focus();
-      } else {
-        selectDestination(city);
+    case 'edit-budget':
+      budgetForm();
+      break;
+    case 'add-activity':
+      openActivityForm(null);
+      break;
+    case 'activity-info':
+      activityDetails(item);
+      break;
+    case 'edit-activity':
+      openActivityForm(item);
+      break;
+    case 'delete-activity':
+      confirmDelete(item, 'activity');
+      break;
+    case 'paid':
+      item.paid = !item.paid;
+      update(item.paid ? 'Marked as paid' : 'Marked as planned');
+      break;
+    case 'up':
+      moveItem(item.id, null, -1);
+      break;
+    case 'down':
+      moveItem(item.id, null, 1);
+      break;
+    case 'day':
+      state.day = data.date;
+      render();
+      break;
+    case 'unit':
+      db.unit = data.unit;
+      persist();
+      renderWeather();
+      break;
+    case 'forecast':
+      state.forecast = i;
+      renderWeather();
+      break;
+    case 'weather-details':
+      weatherDetails();
+      break;
+    case 'refresh':
+      if (state.page === 'compare') refreshComparison();
+      else {
+        refreshWeather();
+        convert();
+        if (!$('#weather') && !$('#converted')) notify('Refreshing destination data');
       }
-      return;
+      break;
+    case 'reload-weather':
+      dialog.close();
+      refreshWeather();
+      break;
+    case 'rate':
+      convert();
+      break;
+    case 'swap': {
+      const fx = state.fx;
+      [fx.from, fx.to] = [fx.to, fx.from];
+      $('#convert-form').elements.from.value = fx.from;
+      $('#convert-form').elements.to.value = fx.to;
+      convert();
+      break;
     }
-
-    // Toggle favourite from search page
-    const favToggle = e.target.closest('[data-toggle-fav-id]');
-    if (favToggle) {
-      const city = findCityById(favToggle.dataset.toggleFavId);
-      toggleFavourite(city);
-      return;
+    case 'stop':
+      state.stop = i;
+      loadDestination();
+      navigate('dashboard');
+      break;
+    case 'map-retry':
+    case 'zoom-in':
+    case 'zoom-out': {
+      const map = btn.closest('.map');
+      const change = data.action === 'map-retry' ? 0 : data.action === 'zoom-in' ? 1 : -1;
+      drawMap(map, Number(map.dataset.zoom) + change);
+      break;
     }
-
-    // Remove favourite
-    const remFav = e.target.closest('[data-remove-fav]');
-    if (remFav) {
-      const city = findCityById(remFav.dataset.removeFav);
-      if (city) toggleFavourite(city);
-      return;
-    }
-
-    // Trip actions
-    const openTripBtn = e.target.closest('[data-open-trip]');
-    if (openTripBtn) {
-      state.activeTripId = openTripBtn.dataset.openTrip;
-      savePersistedData(state);
-      const trip = getActiveTrip();
-      notify('activeTrip');
-      switchView('dashboard');
-      showToast(`Opened "${trip?.name}"`, 'success');
-      return;
-    }
-
-    const editTripBtn = e.target.closest('[data-edit-trip]');
-    if (editTripBtn) {
-      const trip = state.trips.find((t) => t.id === editTripBtn.dataset.editTrip);
-      if (trip) openTripModal(trip);
-      return;
-    }
-
-    const dupTripBtn = e.target.closest('[data-dup-trip]');
-    if (dupTripBtn) {
-      duplicateTrip(dupTripBtn.dataset.dupTrip);
-      return;
-    }
-
-    const delTripBtn = e.target.closest('[data-del-trip]');
-    if (delTripBtn) {
-      if (confirm('Delete this trip and all its itinerary activities?')) {
-        deleteTrip(delTripBtn.dataset.delTrip);
-      }
-      return;
-    }
-
-    // Activity actions
-    const editActBtn = e.target.closest('[data-edit-activity]');
-    if (editActBtn) {
-      const trip = getActiveTrip();
-      const act = trip?.activities.find((a) => a.id === editActBtn.dataset.editActivity);
-      if (act) openActivityModal(act);
-      return;
-    }
-
-    const delActBtn = e.target.closest('[data-del-activity]');
-    if (delActBtn) {
-      deleteActivity(delActBtn.dataset.delActivity);
-      return;
-    }
-
-    if (e.target.closest('#emptyCreateTripBtn') || e.target.closest('#itineraryCreateTripBtn')) {
-      openTripModal();
-      return;
-    }
-  });
-
-  // Mobile menu toggle
-  document.getElementById('mobileMenuBtn')?.addEventListener('click', () => {
-    const sidebar = document.getElementById('sidebar');
-    const isOpen = sidebar.classList.toggle('open');
-    document.getElementById('sidebarBackdrop')?.classList.toggle('hidden', !isOpen);
-    document.getElementById('mobileMenuBtn')?.setAttribute('aria-expanded', String(isOpen));
-  });
-  document.getElementById('sidebarBackdrop')?.addEventListener('click', closeMobileSidebar);
-
-  // Header search (debounced + submit)
-  document.getElementById('headerSearchInput')?.addEventListener('input', (e) => {
-    clearSearchDropdown();
-    if (e.target.value.trim().length >= 2) debouncedDropdownSearch(e.target.value);
-  });
-  document.getElementById('headerSearchForm')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    const q = document.getElementById('headerSearchInput').value;
-    document.getElementById('pageSearchInput').value = q;
-    switchView('search');
-    clearSearchDropdown();
-    runCitySearch(q, 'page');
-  });
-
-  // Search page form
-  document.getElementById('pageSearchForm')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    runCitySearch(document.getElementById('pageSearchInput').value, 'page');
-  });
-
-  // Theme toggles
-  document.getElementById('themeToggleBtn')?.addEventListener('click', toggleTheme);
-  document.getElementById('settingsThemeBtn')?.addEventListener('click', toggleTheme);
-
-  // Refresh remote data
-  const refreshAll = () => {
-    if (state.selectedDestination) loadWeatherForDestination(state.selectedDestination);
-    if (state.currency.result) runCurrencyConversion({ silent: true });
-    showToast('Refreshing live data...', 'info');
-  };
-  document.getElementById('refreshDataBtn')?.addEventListener('click', refreshAll);
-  document.getElementById('weatherRefreshBtn')?.addEventListener('click', () => {
-    if (state.selectedDestination) loadWeatherForDestination(state.selectedDestination);
-  });
-
-  // Dashboard buttons
-  document.getElementById('dashboardFavBtn')?.addEventListener('click', () => {
-    if (state.selectedDestination) toggleFavourite(state.selectedDestination);
-  });
-  document.getElementById('dashboardNewActivityBtn').addEventListener('click', () => {
-    const trip = getActiveTrip();
-    const city = state.selectedDestination;
-    if (!trip || (city && city.id !== trip.destination?.id)) openTripModal();
-    else openActivityModal();
-  });
-  document.getElementById('editBudgetBtn')?.addEventListener('click', () => openTripModal(getActiveTrip()));
-
-  // Currency form
-  document.getElementById('currencyForm').addEventListener('input', () => clearConversion());
-  document.getElementById('currencyForm')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    runCurrencyConversion();
-  });
-  document.getElementById('currencySwapBtn')?.addEventListener('click', swapCurrencies);
-
-  // Compare form
-  document.getElementById('compareForm')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    runComparison(
-      document.getElementById('compareCityA').value,
-      document.getElementById('compareCityB').value
-    );
-  });
-
-  // Trip buttons & form
-  const cityInput = document.getElementById('tripDestination');
-  cityInput.addEventListener('input', () => {
-    state.tripDestination = null;
-    clearSearchDropdown('trip');
-    document.getElementById('tripDestinationHint').textContent = 'Type at least two letters, then choose a city.';
-    if (cityInput.value.trim().length >= 2) debouncedTripSearch(cityInput.value);
-  });
-  cityInput.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' || state.tripDestination) return;
-    e.preventDefault();
-    debouncedTripSearch.cancel();
-    runCitySearch(cityInput.value, 'trip');
-  });
-  document.getElementById('newTripSidebarBtn').addEventListener('click', () => {
-    closeMobileSidebar();
-    openTripModal();
-  });
-  document.getElementById('createTripBtn')?.addEventListener('click', () => openTripModal());
-  document.getElementById('tripForm')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    handleTripFormSubmit();
-  });
-
-  // Activity buttons & form
-  document.getElementById('addActivityBtn')?.addEventListener('click', () => openActivityModal());
-  document.getElementById('activityForm')?.addEventListener('submit', (e) => {
-    e.preventDefault();
-    handleActivityFormSubmit();
-  });
-  ['activityDate', 'activityStartTime', 'activityEndTime'].forEach((id) => {
-    document.getElementById(id)?.addEventListener('change', previewActivityOverlap);
-  });
-
-  // Itinerary filters & print
-  document.getElementById('filterDate')?.addEventListener('change', (e) => {
-    state.filters.date = e.target.value;
-    renderItineraryView();
-  });
-  document.getElementById('filterCategory')?.addEventListener('change', (e) => {
-    state.filters.category = e.target.value;
-    renderItineraryView();
-  });
-  document.getElementById('printItineraryBtn')?.addEventListener('click', () => window.print());
-
-  // Settings
-  document.getElementById('defaultBaseCurrency')?.addEventListener('change', (e) => {
-    state.defaultCurrency = e.target.value;
-    setDestinationCurrency(state.selectedDestination, getActiveTrip());
-    savePersistedData(state);
-    showToast(`Default currency set to ${state.defaultCurrency}`, 'success');
-  });
-
-  document.getElementById('exportDataBtn')?.addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify({ trips: state.trips, favourites: state.favourites }, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `tripwise-backup-${new Date().toISOString().split('T')[0]}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Exported TripWise data as JSON', 'success');
-  });
-
-  document.getElementById('clearDataBtn')?.addEventListener('click', () => {
-    if (confirm('Reset all saved trips, favourites, and preferences? This cannot be undone.')) {
-      if (!clearPersistedData()) return;
-      resetState();
-      applyTheme('light');
-      populateCurrencySelects();
-      syncActiveTrip();
-      renderAll();
-      showToast('All local data cleared', 'info');
-    }
-  });
-
-  // Close modals on Escape key
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') {
-      clearSearchDropdown('trip');
-      closeModal();
-      clearSearchDropdown();
-      closeMobileSidebar();
-    }
-  });
-}
-
-// Reactive state listener
-subscribe((_, slice) => {
-  const anyLoading = state.loading.search || state.loading.weather || state.loading.currency;
-  setGlobalLoading(anyLoading);
-
-  if (slice === 'weather') renderWeatherSection();
-  if (slice === 'activeTrip') syncActiveTrip();
-  if (slice === 'trips' || slice === 'itinerary' || slice === 'activeTrip') {
-    renderSavedTrips();
-    renderItineraryView();
-    renderUpcomingItinerary();
-    renderBudgetSummary();
+    case 'details':
+      showDialog(city.name + ', ' + city.country, cityFacts(city) + mapView(city));
+      drawMap(dialog.querySelector('.map'));
+      break;
+    case 'favourite':
+      if (isFavourite(city)) db.favourites = db.favourites.filter((c) => cityKey(c) !== cityKey(city));
+      else db.favourites.unshift(city);
+      update(isFavourite(city) ? 'Added to favourites' : 'Removed from favourites');
+      break;
+    case 'spot':
+      previewCity(db.favourites.length ? db.favourites[i] : [cities[1], cities[2], cities[3]][i]);
+      break;
+    case 'explore-place':
+      previewCity(data.group === 'favourites' ? db.favourites[i] : cities[i]);
+      break;
+    case 'choose':
+      chooseCity(data.source, i);
+      break;
+    case 'retry-search':
+      startSearch($('#' + data.source), true);
+      break;
+    case 'compare-refresh':
+      loadComparison(i);
+      break;
+    case 'compare-open':
+      previewCity(state.compare[i].city);
+      break;
   }
 });
-
-// Initialize app
-function init() {
-  const persisted = loadPersistedData();
-  state.trips = persisted.trips;
-  state.activeTripId = persisted.activeTripId || persisted.trips[0]?.id || null;
-  state.favourites = persisted.favourites;
-  state.defaultCurrency = persisted.defaultCurrency;
-  state.currency.from = persisted.defaultCurrency;
-  if (state.currency.from === 'EUR') state.currency.to = 'USD';
-
-  document.querySelectorAll('[data-credit]').forEach((element) => {
-    const location = '<a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a>';
-    const source = '<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>';
-    const license = '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>';
-    element.innerHTML = element.dataset.credit === 'weather'
-      ? `Weather by ${source} · Locations by ${location} · ${license} · Values rounded`
-      : `Locations by ${location} via ${source} · ${license} · Coordinates rounded`;
-  });
-
-  applyTheme(persisted.theme);
-  populateCurrencySelects();
-  bindEvents();
-  renderAll();
-
-  if (persisted.corrupted) {
-    showToast('Recovered from invalid saved data.', 'warning');
+document.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const form = event.target;
+  if (form.id === 'convert-form') {
+    readConverter();
+    convert();
   }
-
-  // Restore active trip's destination on load if available
-  const activeTrip = getActiveTrip();
-  if (activeTrip?.destination) {
-    selectDestination(activeTrip.destination);
+  if (form.id === 'trip-form') saveTrip(form);
+  if (form.id === 'activity-form') saveActivity(form);
+  if (form.id === 'delete-form') removeData(form);
+  if (form.id === 'budget-form') {
+    const n = readAmount(form, 'budget');
+    if (!validCost(n) || n <= 0) return formError('Enter a positive budget.');
+    if (Number(state.fx.amount) === activeTrip().budget && state.fx.from === activeTrip().currency) {
+      state.fx.amount = n;
+    }
+    activeTrip().budget = n;
+    dialog.close();
+    update('Budget updated');
   }
-}
+});
+document.addEventListener('input', (event) => {
+  const input = event.target;
+  if (input.form?.id === 'activity-form') previewOverlap(input.form);
+  if (input.dataset.search) startSearch(input);
+  if (input.closest('#convert-form')) readConverter();
+});
+document.addEventListener('change', (event) => {
+  const input = event.target;
+  switch (input.id) {
+    case 'category-filter':
+      state.category = input.value;
+      render();
+      break;
+    case 'date-filter':
+      if (!input.validity.valid) {
+        input.value = state.day;
+        notify('Choose a date within the trip.');
+        return;
+      }
+      state.day = input.value;
+      render();
+      break;
+    case 'sort-filter':
+      state.sort = input.value;
+      render();
+      break;
+    case 'home-currency':
+      db.home = input.value;
+      loadDestination();
+      update('Home currency saved');
+      break;
+    case 'temp-unit':
+      db.unit = input.value;
+      update();
+      break;
+  }
+});
+document.addEventListener('focusin', (event) => {
+  if (event.target.dataset.search) startSearch(event.target);
+  else if (!event.target.closest('.searchbox')) hideSearches();
+});
+document.addEventListener('keydown', (event) => {
+  const el = event.target;
+  if (event.key === '/' && !dialog.open && !el.matches('input,textarea,select')) {
+    event.preventDefault();
+    $('#global').focus();
+  }
+  const box = el.closest('.searchbox');
+  if (box) {
+    const list = box.querySelector('.result-list');
+    const input = box.querySelector('input');
+    const rows = [...box.querySelectorAll('[data-action="choose"]')];
+    if (event.key === 'Escape' && !list.hidden) {
+      event.preventDefault();
+      hideSearches();
+      return;
+    }
+    if (event.key === 'Enter' && el === input) {
+      event.preventDefault();
+      if (rows.length && !list.hidden) rows[0].click();
+      else startSearch(input, true);
+    }
+    if (['ArrowDown', 'ArrowUp'].includes(event.key) && !list.hidden && rows.length) {
+      event.preventDefault();
+      const index = rows.indexOf(el);
+      const next = event.key === 'ArrowDown' ? index + 1 : index - 1;
+      rows[(next + rows.length) % rows.length].focus();
+    }
+  }
+  if (event.key === 'Escape') {
+    closeMenu();
+    hideSearches();
+  }
+});
+document.addEventListener('dragstart', (event) => {
+  const card = event.target.closest('[draggable="true"]');
+  if (card) event.dataTransfer.setData('text/plain', card.dataset.id);
+});
+document.addEventListener('dragover', (event) => {
+  if (event.target.closest('[draggable="true"]')) event.preventDefault();
+});
+document.addEventListener('drop', (event) => {
+  const target = event.target.closest('[draggable="true"]');
+  if (!target) return;
+  event.preventDefault();
+  moveItem(event.dataTransfer.getData('text/plain'), target.dataset.id, 0);
+});
+setInterval(() => {
+  document.querySelectorAll('[data-zone]').forEach((el) => (el.textContent = localTime(el.dataset.zone)));
+}, 15000);
 
-init();
+renderHeader();
+resetView();
+loadDestination();
+render();
+if ((unreadable || persist()) && storageWarning) notify(storageWarning);

@@ -1,104 +1,167 @@
-// Safe LocalStorage Persistence Layer
-import { CURRENCIES } from './utils.js';
-import { showToast } from './ui/states.js';
+import { exampleTrip, currencies } from './utils.js';
+import { validTrip, validCity } from './validation.js';
 
-const STORAGE_KEY = 'tripwise_app_data_v1';
+const storageKey = 'tripwise.v1';
 
-const DEFAULT_PERSISTED = {
-  trips: [],
-  activeTripId: null,
-  favourites: [],
-  theme: 'light',
-  defaultCurrency: 'INR',
-};
-
-function validCity(city) {
-  return typeof city?.id === 'string' && typeof city.name === 'string' &&
-    typeof city.country === 'string' && typeof city.countryCode === 'string' &&
-    Number.isFinite(city.latitude) && Number.isFinite(city.longitude) &&
-    typeof city.timezone === 'string';
+function initialData(withExample) {
+  const trips = withExample ? [exampleTrip()] : [];
+  return {
+    trips,
+    activeId: trips[0]?.id || null,
+    favourites: [],
+    theme: 'light',
+    unit: 'C',
+    home: 'INR',
+  };
 }
 
-function validDate(date) {
-  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) &&
-    Number.isFinite(Date.parse(date)) && new Date(date).toISOString().startsWith(date);
+function restoreData(raw) {
+  if (raw === null) return initialData(true);
+  const db = JSON.parse(raw);
+  if (
+    !db ||
+    !Array.isArray(db.trips) ||
+    !db.trips.every(validTrip) ||
+    !Array.isArray(db.favourites) ||
+    !db.favourites.every(validCity) ||
+    new Set(db.trips.map((t) => t.id)).size !== db.trips.length
+  )
+    throw new Error('Invalid saved trip data');
+  if (!db.trips.some((t) => t.id === db.activeId)) db.activeId = db.trips[0]?.id || null;
+  if (!currencies.includes(db.home)) db.home = 'INR';
+  if (db.unit !== 'F') db.unit = 'C';
+  if (db.theme !== 'dark') db.theme = 'light';
+  return db;
 }
 
-function validActivity(item) {
-  const clock = /^([01]\d|2[0-3]):[0-5]\d$/;
-  return typeof item?.id === 'string' && typeof item.title === 'string' &&
-    typeof item.location === 'string' && typeof item.category === 'string' &&
-    validDate(item.date) && typeof item.startTime === 'string' && typeof item.endTime === 'string' &&
-    clock.test(item.startTime) && clock.test(item.endTime) && item.startTime < item.endTime &&
-    Number.isFinite(item.cost) && item.cost >= 0;
-}
-
-export function loadPersistedData() {
-  const defaults = structuredClone(DEFAULT_PERSISTED);
+// The previous GitHub Pages site used a single destination and had no payment flag.
+// Keep its original JSON intact, including records that need manual repair.
+const previousKey = 'tripwise_app_data_v1';
+function legacyBackupAvailable() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaults;
-    const saved = JSON.parse(raw);
-    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw new Error('Invalid saved data');
-
-    // Recover individual records. A bad activity should not take a trip with it.
-    const trips = [];
-    let corrupted = !Array.isArray(saved.trips) || !Array.isArray(saved.favourites);
-    for (const trip of Array.isArray(saved.trips) ? saved.trips : []) {
-      if (typeof trip?.id !== 'string' || typeof trip.name !== 'string' ||
-          !validDate(trip.startDate) || !validDate(trip.endDate) || trip.endDate < trip.startDate) {
-        corrupted = true;
+    return localStorage.getItem(previousKey) !== null;
+  } catch {
+    return false;
+  }
+}
+function previousBackup() {
+  const raw = localStorage.getItem(previousKey);
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return raw;
+  }
+}
+function oldCity(c) {
+  if (!c) return null;
+  return {
+    name: c.name,
+    country: c.country,
+    code: c.countryCode,
+    region: c.region || '',
+    lat: c.latitude,
+    lon: c.longitude,
+    zone: c.timezone,
+    population: c.population,
+  };
+}
+function migrateTrips(saved) {
+  const db = initialData(false);
+  if (!Array.isArray(saved?.trips)) throw new Error('Unknown trip format');
+  let skipped = 0;
+  for (const old of saved.trips) {
+    if (!old || !Array.isArray(old.activities)) {
+      skipped++;
+      continue;
+    }
+    const trip = {
+      id: old.id,
+      name: old.name,
+      start: old.startDate,
+      end: old.endDate,
+      budget: old.budget,
+      currency: old.currency,
+      created: old.createdAt || '',
+      places: [oldCity(old.destination)],
+      notes: old.notes || '',
+      items: [],
+    };
+    if (!validTrip(trip) || db.trips.some((t) => t.id === trip.id)) {
+      skipped++;
+      continue;
+    }
+    for (const a of old.activities) {
+      if (!a) {
+        skipped++;
         continue;
       }
-      const activities = Array.isArray(trip.activities) ? trip.activities.filter(validActivity) : [];
-      if (activities.length !== trip.activities?.length) corrupted = true;
-      // Older versions allowed blank budgets and trips without a city. Keep them editable.
-      const destination = validCity(trip.destination) ? trip.destination : null;
-      const currency = CURRENCIES.includes(trip.currency) ? trip.currency : 'INR';
-      const budget = Number.isFinite(trip.budget) && trip.budget >= 0 ? trip.budget : 0;
-      if ((!destination && trip.destination) || currency !== trip.currency || budget !== trip.budget) corrupted = true;
-      trips.push({ ...trip, activities, destination, currency, budget });
+      const item = {
+        id: a.id,
+        name: a.title,
+        date: a.date,
+        start: a.startTime,
+        end: a.endTime,
+        category: a.category,
+        cost: a.cost,
+        location: a.location,
+        notes: a.notes || '',
+        stop: 0,
+        paid: false,
+      };
+      if (validTrip({ ...trip, items: [item] }) && !trip.items.some((i) => i.id === item.id))
+        trip.items.push(item);
+      else skipped++;
     }
-
-    const favourites = Array.isArray(saved.favourites) ? saved.favourites.filter(validCity) : [];
-    if (favourites.length !== saved.favourites?.length) corrupted = true;
-    const active = trips.find((trip) => trip.id === saved.activeTripId) || trips[0];
-    return {
-      trips,
-      activeTripId: active?.id || null,
-      favourites,
-      theme: saved.theme === 'dark' ? 'dark' : 'light',
-      defaultCurrency: CURRENCIES.includes(saved.defaultCurrency) ? saved.defaultCurrency : 'INR',
-      corrupted,
-    };
+    db.trips.push(trip);
+  }
+  db.favourites = Array.isArray(saved.favourites) ? saved.favourites.map(oldCity).filter(validCity) : [];
+  db.activeId = db.trips.find((t) => t.id === saved.activeTripId)?.id || db.trips[0]?.id || null;
+  if (saved.theme === 'dark') db.theme = 'dark';
+  if (currencies.includes(saved.defaultCurrency)) db.home = saved.defaultCurrency;
+  return {
+    db,
+    storageWarning: skipped
+      ? 'Some records need review. Download the previous backup in Settings.'
+      : db.trips.length
+        ? 'Trips restored. Previous costs are marked as planned.'
+        : '',
+  };
+}
+function loadTrips() {
+  let raw;
+  try {
+    raw = localStorage.getItem(storageKey);
+    if (raw === null && legacyBackupAvailable()) return migrateTrips(previousBackup());
+    return { db: restoreData(raw), storageWarning: '' };
   } catch {
-    return { ...defaults, corrupted: true };
-  }
-}
-
-export function savePersistedData(state) {
-  try {
-    const payload = {
-      trips: state.trips,
-      activeTripId: state.activeTripId,
-      favourites: state.favourites,
-      theme: state.theme,
-      defaultCurrency: state.defaultCurrency,
+    if (raw) {
+      try {
+        localStorage.setItem(storageKey + '.recovery', raw);
+        const saved = JSON.parse(raw);
+        if (Array.isArray(saved?.trips)) {
+          const trips = saved.trips.filter(validTrip);
+          const favourites = Array.isArray(saved.favourites) ? saved.favourites.filter(validCity) : [];
+          const db = restoreData(JSON.stringify({ ...saved, trips, favourites }));
+          return { db, storageWarning: 'Some saved data was damaged. Restored valid trips.' };
+        }
+      } catch {
+        /* A full store may prevent a recovery copy. */
+      }
+    }
+    return {
+      db: initialData(false),
+      storageWarning: 'Could not read saved trips. Starting with an empty planner.',
+      unreadable: true,
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    return true;
-  } catch (err) {
-    showToast('Changes are only in this tab. Export your trips before closing it.', 'error', 7000);
-    return false;
   }
 }
 
-export function clearPersistedData() {
-  try {
-    localStorage.removeItem(STORAGE_KEY);
-    return true;
-  } catch (err) {
-    showToast('Browser storage could not be cleared.', 'error');
-    return false;
-  }
-}
+export {
+  previousBackup,
+  storageKey,
+  loadTrips,
+  legacyBackupAvailable,
+  restoreData,
+  migrateTrips,
+  initialData,
+};
